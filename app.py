@@ -1,13 +1,11 @@
 """Shared navigation, filters and layout for AI Market Impact."""
-from datetime import date
-
 import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from components.layout import apply_styles, page_header, sidebar_brand
-from config import DEFAULT_START_DATE
+from components.date_range import date_picker, init_period
 from utils.cache import clear_all_caches
 
 
@@ -39,9 +37,7 @@ def main():
         st.divider()
         st.button("Refresh data", icon=":material/refresh:", on_click=clear_all_caches, width="stretch")
 
-    if "start_date" not in st.session_state:
-        st.session_state.start_date = date.fromisoformat(DEFAULT_START_DATE)
-        st.session_state.end_date = date.today()
+    init_period()
 
     with st.container(key="scope"):
         heading, basket, dates = st.columns([1.5, 1, 1.4], vertical_alignment="center")
@@ -51,14 +47,8 @@ def main():
             "Basket", ["AI Pure-Play", "AI Adjacent", "Both"],
             key="basket_input", label_visibility="collapsed",
         )
-        period = dates.date_input(
-            "Date range", (st.session_state.start_date, st.session_state.end_date),
-            key="global_date_range", label_visibility="collapsed", max_value=date.today(),
-        )
-    if len(period) != 2:
-        st.info("Select a start and an end date to view the period.")
-        st.stop()
-    st.session_state.start_date, st.session_state.end_date = period
+        with dates:
+            date_picker()
     page.run()
 
 

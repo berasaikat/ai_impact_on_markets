@@ -13,6 +13,38 @@ from plotly.subplots import make_subplots
 from components.theme import CHART, EVENT_COLORS, INK, PINE, RULE, RUST
 
 
+PRICE_PERIODS = ("1M", "3M", "6M", "YTD", "1Y", "All")
+
+
+def price_window(frame: pd.DataFrame, period: str) -> pd.DataFrame:
+    """Limit the chart to a trailing period ending at the last available close."""
+    if frame.empty or period == "All":
+        return frame
+    end = frame.index.max()
+    if period == "YTD":
+        start = end.replace(month=1, day=1)
+    else:
+        months = {"1M": 1, "3M": 3, "6M": 6, "1Y": 12}
+        start = end - pd.DateOffset(months=months[period])
+    return frame.loc[frame.index >= start]
+
+
+def add_event_markers(fig, events, *, volume=False):
+    """Batch the lines so Plotly only validates the full set of shapes once."""
+    shapes = list(fig.layout.shapes)
+    for event in events:
+        day = event["date"]
+        color = EVENT_COLORS.get(event.get("category"), RULE)
+        for axis in ("", "2") if volume else ("",):
+            shapes.append(dict(type="line", x0=day, x1=day, xref=f"x{axis}",
+                               y0=0, y1=1, yref=f"y{axis} domain",
+                               line=dict(dash="dot", color=color, width=1)))
+        if len(events) <= 3:
+            fig.add_annotation(x=day, y=1, yref="paper", text=event.get("label", ""),
+                               showarrow=False, font=dict(size=10, color=INK))
+    fig.layout.shapes = shapes
+
+
 def annotated_candlestick(
     ohlcv_df: pd.DataFrame,
     events: Optional[List[dict]] = None,
@@ -118,21 +150,7 @@ def annotated_candlestick(
         hovermode="x unified",
     )
 
-    # Gridlines
-    fig.update_xaxes(
-        showgrid=True,
-        gridcolor=RULE,
-        rangeselector=dict(
-            buttons=[
-                dict(count=1, label="1M", step="month", stepmode="backward"),
-                dict(count=3, label="3M", step="month", stepmode="backward"),
-                dict(count=6, label="6M", step="month", stepmode="backward"),
-                dict(label="YTD", step="year", stepmode="todate"),
-                dict(count=1, label="1Y", step="year", stepmode="backward"),
-                dict(step="all", label="All"),
-            ]
-        ), row=1 if add_volume else None, col=1 if add_volume else None,
-    )
+    fig.update_xaxes(showgrid=True, gridcolor=RULE)
     fig.update_yaxes(showgrid=True, gridcolor=RULE)
 
     # Highlight window (vertical rectangle)
@@ -146,26 +164,9 @@ def annotated_candlestick(
             layer="below",
         )
 
-    # Add event lines
     if events:
-        for event in events:
-            date = event.get("date")
-            if date is None:
-                continue
-            
-            if not df.index.min() <= pd.Timestamp(date) <= df.index.max():
-                continue
-            
-            label = event.get("label", "")
-            category = event.get("category", "default")
-            fig.add_vline(
-                x=date,
-                line_dash="dot",
-                line_color=EVENT_COLORS.get(category, RULE),
-                line_width=1,
-            )
-            if len(events) <= 3:
-                fig.add_annotation(x=date, y=1, yref="paper", text=label, showarrow=False,
-                                   font=dict(size=10, color=INK))
+        start, end = df.index.min(), df.index.max()
+        visible = [e for e in events if e.get("date") and start <= pd.Timestamp(e["date"]) <= end]
+        add_event_markers(fig, visible, volume=add_volume)
 
     return fig

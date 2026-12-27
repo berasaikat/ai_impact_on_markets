@@ -4,7 +4,8 @@ import pandas as pd
 from typing import List, Dict, Optional
 
 from utils.cache import cached
-from config import NEWS_API_KEY, AI_EVENTS
+from config import NEWS_API_KEY
+from data.event_catalogue import AI_EVENTS
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ def fetch_headlines(query: str, from_date: str, to_date: str, page_size: int = 1
         return pd.DataFrame()
 
 def get_ai_events() -> List[Dict]:
-    """Return the AI_EVENTS list from config."""
+    """Return the shared announcement catalogue."""
     return AI_EVENTS
 
 def tag_event_dates(price_df: pd.DataFrame, events: Optional[List[Dict]] = None) -> pd.DataFrame:

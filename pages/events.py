@@ -1,12 +1,13 @@
 """Browse the dated AI announcements independently of market data availability."""
+from collections import Counter
 from datetime import date
 from itertools import groupby
 
 import streamlit as st
 
+from components.date_range import init_period, preset_ranges, set_period
 from components.layout import apply_styles, illustration_uri, open_study, page_header
 from components.theme import EVENT_COLORS
-from config import DEFAULT_START_DATE
 from data import get_ai_basket, get_ai_events
 from features.overview import events_in_range
 
@@ -16,6 +17,7 @@ CATEGORIES = {
     "partnership": "Partnerships",
     "regulatory": "Regulation",
     "hardware": "Infrastructure",
+    "market": "Markets",
 }
 
 
@@ -27,7 +29,7 @@ def clear_filters():
 
 def show_all_dates():
     clear_filters()
-    st.session_state.global_date_range = (first_date, date.today())
+    set_period("All history", preset_ranges(date.today())["All history"])
 
 
 state = st.session_state
@@ -37,12 +39,11 @@ if "start_date" not in state:
     st.set_page_config(layout="wide", page_title="Events · Strata")
     apply_styles()
     page_header("Events")
-    state.start_date = date.fromisoformat(DEFAULT_START_DATE)
-    state.end_date = date.today()
+    init_period()
     state.basket = "AI Pure-Play"
 catalogue = get_ai_events()
+date_counts = Counter(e["date"] for e in catalogue)
 available = events_in_range(catalogue, state.start_date, state.end_date)
-first_date = min((date.fromisoformat(e["date"]) for e in catalogue), default=date.today())
 years = ["All years", *sorted({e["date"][:4] for e in available}, reverse=True)]
 
 # Streamlit removes page-local widget keys on navigation. Keep a separate
@@ -81,6 +82,19 @@ if not matches:
             if available else "No announcements in this date range. Select a wider range.")
     st.stop()
 
+with st.expander("Event dates and sources", on_change="rerun") as sources:
+    if sources.open:
+        st.caption("Dates follow the named announcement or milestone. Reported dates have secondary coverage only.")
+        st.dataframe([
+            {"Date": e["date"], "Event": e["label"], "Evidence": "Primary" if e["verified"] else "Reported",
+             "Timing": "After close" if e["after_close"] else "On or next session",
+             "Source": e["source"], "Context": e["related"], "Notes": e["note"]}
+            for e in matches
+        ], hide_index=True, width="stretch", column_config={
+            "Source": st.column_config.LinkColumn(display_text="Open ↗"),
+            "Context": st.column_config.LinkColumn(display_text="Open ↗"),
+        })
+
 universe = list(dict.fromkeys(get_ai_basket(state.basket)))
 tickers = state.get("overview_stocks") if state.get("overview_basket") == state.basket else None
 
@@ -101,6 +115,10 @@ with st.container(key="timeline", gap=None):
                 category = event["category"]
                 when = date.fromisoformat(event["date"])
                 label = event["label"].replace("$", r"\$")
+                if not event.get("verified", False):
+                    label += " · Reported date"
+                if date_counts[event["date"]] > 1:
+                    label += " · Same date"
                 if st.button(
                     f"**{when:%d %b}** {label} *{CATEGORIES[category]}*",
                     key=f"event_{category}_{event['date']}_{event['label']}",

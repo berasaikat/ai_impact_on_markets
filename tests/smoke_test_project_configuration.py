@@ -79,7 +79,7 @@ class TestProjectConfiguration:
             assert 'label' in event, "Each event must have a 'label'"
             assert 'date' in event, "Each event must have a 'date'"
             assert 'category' in event, "Each event must have a 'category'"
-            assert event['category'] in ['model_release', 'earnings', 'partnership', 'regulatory', 'hardware']
+            assert event['category'] in ['model_release', 'earnings', 'partnership', 'regulatory', 'hardware', 'market']
         
         # Test window parameters
         assert ESTIMATION_WINDOW[0] < ESTIMATION_WINDOW[1] < 0

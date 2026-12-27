@@ -6,10 +6,12 @@ import streamlit as st
 
 from components.car_chart import caar_bar_chart
 from components.study import study_header, study_results, volatility_chart, window_controls
+from components.study_checks import calendar_notes, robustness
 from config import BENCHMARK_TICKER, ESTIMATION_WINDOW
 from data import fetch_ohlcv, get_ai_basket, get_ai_events
 from features.overview import event_id, events_in_range, suggested_event
-from features.returns import event_car_paths, event_position, log_returns
+from features.event_study import StudyCalendar
+from features.returns import log_returns
 from utils.formatting import fmt_pct
 
 state = st.session_state
@@ -52,19 +54,23 @@ days = window_controls()
 study_header(events, days)
 dates = [date.fromisoformat(e["date"]) for e in events]
 # Fetch a fixed buffer for every supported window so changing days reuses the cache.
-price_start = min(dates) - timedelta(days=2 * abs(ESTIMATION_WINDOW[0]) + 40)
-price_end = min(max(dates) + timedelta(days=48), date.today() + timedelta(days=1))
+price_start = min(dates) - timedelta(days=3 * 366 + 2 * abs(ESTIMATION_WINDOW[0]) + 40)
+price_end = min(max(dates) + timedelta(days=72), date.today() + timedelta(days=1))
 with st.spinner("Calculating abnormal returns…"):
     prices = fetch_ohlcv([*tickers, BENCHMARK_TICKER], price_start, price_end)
-    returns = {
-        ticker: log_returns(frame[["Close"]])["Close"].dropna()
-        for ticker, frame in prices.items() if "Close" in frame and not frame.empty
-    }
-    market = returns.pop(BENCHMARK_TICKER, pd.Series(dtype=float))
-    if market.empty:
+    benchmark_frame = prices.get(BENCHMARK_TICKER, pd.DataFrame())
+    if "Close" not in benchmark_frame or benchmark_frame.Close.count() < 2:
         st.error(f"{BENCHMARK_TICKER} prices are unavailable. Refresh the data to retry.")
         st.stop()
-    paths = event_car_paths(returns, market, events, (-days, days))
+    closes = benchmark_frame.Close.dropna().sort_index()
+    market = log_returns(closes.to_frame())["Close"].dropna()
+    returns = {
+        ticker: log_returns(frame[["Close"]].reindex(closes.index))["Close"].dropna()
+        for ticker, frame in prices.items() if ticker in tickers and "Close" in frame
+    }
+    calendar = StudyCalendar(returns, market, get_ai_events())
+    result = calendar.study(events, (-days, days))
+    paths = result.paths
 
 if paths.empty:
     st.warning("No complete windows for this selection. Try fewer trading days or an earlier event. "
@@ -78,10 +84,7 @@ if paths.shape[1] < expected:
     with st.expander(f"Missing history or incomplete windows · {len(excluded)} of {expected} pairs excluded"):
         st.text("\n".join(excluded))
 
-if len(events) == 1:
-    pos = event_position(market.index, events[0]["date"])
-    st.caption(f"Day 0 · {market.index[pos]:%d %b %Y}   /   "
-               f"Window · {market.index[pos-days]:%d %b %Y} – {market.index[pos+days]:%d %b %Y}")
+calendar_notes(calendar, result, events, days)
 study_results(paths, events, days, show_individual)
 
 if len(events) > 1:
@@ -97,6 +100,7 @@ if len(events) > 1:
         for (when, label), row in by_event.iterrows()
     ], hide_index=True, width="stretch")
 
+robustness(calendar, result, days)
 st.subheader("Realised volatility")
 st.caption("Average annualised 21-day volatility during each period.")
-volatility_chart(paths, returns, market, days)
+volatility_chart(result, returns, calendar.market, days)

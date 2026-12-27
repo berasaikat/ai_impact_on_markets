@@ -12,6 +12,21 @@
 .stApp h2, .stApp h3 { font-weight: 500; letter-spacing: -.045em; }
 .stApp h3 { font-size: 1.32rem; }
 .stApp .strata-page { padding: 0; font: 600 1.26rem/1.25 var(--sans); letter-spacing: -.045em; }
+.st-key-scope [data-testid="stPopover"] button {
+  background: var(--oat); border-color: transparent; color: var(--ink);
+  justify-content: flex-start; padding-inline: .8rem; min-height: 2.5rem;
+}
+.st-key-scope [data-testid="stPopover"] button:hover,
+.st-key-scope [data-testid="stPopover"] button[aria-expanded="true"] { border-color: #345b48; }
+.st-key-scope [data-testid="stPopover"] button > div { width: 100%; justify-content: flex-start; }
+.st-key-scope [data-testid="stPopover"] button > div > :last-child { margin-left: auto; }
+.st-key-scope [data-testid="stPopover"] button p { font-size: .91rem; }
+.st-key-period_menu { width: min(20rem, 78vw); gap: .65rem; }
+.st-key-period_menu [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; gap: .55rem; }
+.st-key-period_menu [data-testid="stColumn"] { min-width: 0; flex: 1 1 0; }
+.st-key-period_menu button p { font-size: .9rem; }
+.st-key-period_menu [data-testid="stForm"] { padding: 0; }
+.st-key-custom_dates { border-top: 1px solid #d6d1c1; padding-top: .7rem; }
 .strata-brand { display: flex; gap: 6px; align-items: center; font: 600 2rem/1 var(--sans); letter-spacing: -.075em; }
 .strata-brand::before { content: ""; width: 29px; height: 32px;
   background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 32'%3E%3Cpath d='M1 16 15 4l14 12M1 22 15 10l14 12M1 28l14-12 14 12' fill='none' stroke='%23292b23' stroke-width='2.6'/%3E%3C/svg%3E"); }

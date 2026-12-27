@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-label="Stock prices">
+  <g stroke="#292B23" fill="none" stroke-width="2" stroke-linejoin="round">
+    <circle cx="160" cy="158" r="120" stroke-dasharray="3 6"/>
+    <path d="M24 262H296M24 197H296M24 132H296M24 67H296" opacity=".32"/>
+    <path d="M56 292V160M108 250V118M160 210V90M212 184V58M264 142V25"/>
+    <path fill="#F8F5EB" d="M40 187h32v70H40zM92 142h32v55H92zM196 83h32v76h-32z"/>
+    <path fill="#292B23" d="M144 126h32v46h-32zM248 55h32v47h-32z"/>
+    <path d="M19 152 85 84l57 13 47-63m-21 3 21-3 3 21"/>
+  </g>
+</svg>

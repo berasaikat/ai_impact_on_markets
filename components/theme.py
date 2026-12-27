@@ -12,6 +12,7 @@ EVENT_COLORS = {
     "partnership": "#DBC086",
     "regulatory": "#A2B4B5",
     "hardware": "#C4AC98",
+    "market": "#C9BC97",
 }
 CHART = dict(
     template="plotly_white",

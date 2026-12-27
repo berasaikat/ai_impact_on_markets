@@ -8,6 +8,8 @@ The dashboard is designed for quantitative analysts, retail and institutional in
 
 ## Features
 
+The shared date picker starts at **Past 3 months**. Pick a preset to update the whole dashboard, or choose **Custom dates** and confirm with **Apply**. **Cancel** keeps the previous range. **All history** starts on January 1, 2022. Chart-specific zoom controls use the dates already loaded for the page.
+
 - **Market Overview** (`pages/1_overview.py`): Opens with a return comparison against SPY. Select a ticker to compare it with SPY or open an illustrated announcement to start an event study. Price, volume, fundamentals and VIX regimes appear below the comparison.
 - **Events** (`pages/events.py`) shows the full announcement timeline for the chosen dates. Use **View all events** from the overview or **Discover → Events**. Search by name, combine categories or jump to a year. Select a row to study that event and choose **Back to events** to return to the filtered list.
 - **Event Study** (`pages/2_event_study.py`) compares a stock's cumulative abnormal return (CAR) with the basket average (CAAR). Open one announcement, select a ticker under **By stock**, and choose **±5 days**, **±10 days** or **Custom**. Use **Back to basket** to clear the comparison. Selecting multiple announcements shows the pooled study and per-event results.
@@ -61,16 +63,19 @@ ai_impact_on_markets/
 ├── components/
 │   ├── candlestick.py
 │   ├── car_chart.py
+│   ├── date_range.py
 │   ├── heatmap.py
 │   ├── layout.py
 │   ├── news.py
 │   ├── overview.py
 │   ├── research.py
 │   ├── study.py
+│   ├── study_checks.py
 │   ├── theme.py
 │   └── iv_surface.py
 ├── data/
 │   ├── __init__.py
+│   ├── event_catalogue.py
 │   ├── macro_loader.py
 │   ├── news_loader.py
 │   ├── options_loader.py
@@ -78,6 +83,7 @@ ai_impact_on_markets/
 ├── features/
 │   ├── __init__.py
 │   ├── beta.py
+│   ├── event_study.py
 │   ├── overview.py
 │   ├── portfolio.py
 │   ├── returns.py
@@ -93,6 +99,9 @@ ai_impact_on_markets/
 │   └── 6_simulator.py
 ├── tests/
 │   ├── smoke_test_project_configuration.py
+│   ├── test_derivatives.py
+│   ├── test_inference.py
+│   ├── test_research.py
 │   ├── test_event_study.py
 │   ├── test_overview.py
 │   └── test_integration.py
@@ -109,11 +118,19 @@ ai_impact_on_markets/
 
 ## Methodology notes
 
-**Event alignment.** Day zero is the first SPY session on or after the announcement, within four calendar days. Each comparison uses the same SPY trading dates for all stocks. A stock with missing returns inside the window is excluded for that event. Each complete stock–event pair has equal weight, including the highlighted stock. The confidence band describes the mean and requires at least two observations.
+**Event dates and timing.** The [event catalogue](data/event_catalogue.py) records the announcement or milestone date, source link and timing convention for each entry. Open **Calendar checks and sources** in the study to see the reaction date, overlaps and estimation exclusions. The date filter uses the original calendar date. Day 0 is the first SPY session strictly after an after-close announcement, including the listed earnings releases. Other dates use the first session on or after the event. The lookup allows up to four calendar days. For example, [NVIDIA’s May 22 earnings](https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-first-quarter-fiscal-2025) use May 23, 2024. [NVIDIA’s release schedule](https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Sets-Conference-Call-for-Third-Quarter-Financial-Results/default.aspx) illustrates its after-close reporting time.
+
+**Overlap and evidence.** Checks use the entire catalogue even when a single event is selected. The first split-adjusted NVDA trading day and [Apple Intelligence](https://www.apple.com/newsroom/2024/06/introducing-apple-intelligence-for-iphone-ipad-and-mac/) share June 10, 2024. These are confounded. The chart retains both labels and weights every complete stock–event pair equally, so selecting both repeats the same session. The split announcement itself occurred on May 22. Entries marked as reported dates rely on secondary coverage and stay visible for exploratory analysis. The DeepSeek selloff is an observed market outcome, so using it to select the event day introduces selection bias.
 
 **Overview returns.** Each selected stock starts with equal weight on the first common trading day. The chart tracks the average cumulative return from adjusted closing prices without rebalancing. SPY uses the same dates when available. The page shows the actual comparison period and identifies excluded tickers.
 
-**Market model event study:** For each ticker and AI event date, daily log returns are regressed against the market benchmark (SPY) over a trailing estimation window (`-120` to `-20` trading days by default) using ordinary least squares (OLS) to obtain intercept (alpha) and slope (beta) estimates. Abnormal returns (AR) inside the selected event window (5 to 20 trading days on either side) are computed as actual returns minus predicted market-model returns, then summed cumulatively to yield Cumulative Abnormal Returns (CAR). Across multiple events or tickers, cross-sectional average CAR (CAAR) is plotted with 95% confidence intervals derived from the cross-sectional standard error.
+**Market model.** Regress each stock’s daily log return on SPY with an intercept, using sessions −120 through −21 inclusive. Remove every catalogued reaction day and the session on each side from estimation. At least 60 usable paired returns are required. The chart sums actual minus predicted returns across the selected event window (±5 to ±20 sessions). A missing return excludes that stock for that event. The pointwise 95% band uses the mean ±1.96 cross-sectional standard errors. Correlated stocks and overlapping events can make this band too narrow.
+
+**Significance.** The [Boehmer–Musumeci–Poulsen test](https://doi.org/10.1016/0304-405X(91)90032-F) runs separately for each announcement over the full selected window. For each stock the forecast-error variance of the CAR is `s² × [L + L²/n + (sum(x_event) − L × mean(x_est))² / Sxx]`, where L is the event length, n the estimation count, s² the residual sum of squares divided by n−2 and Sxx the centered sum of squares of SPY returns in estimation. Divide CAR by this forecast standard error and test the mean standardized CAR against zero with a two-sided cross-sectional t test (N−1 degrees of freedom). The displayed CAAR is the unstandardized mean. Fewer than two stocks, missing variance estimates or zero dispersion suppress the test. P-values assume independent stocks, do not correct for repeated testing and can overstate evidence in a closely related basket.
+
+**Random-date placebo.** For each selected comparison, sample up to 200 distinct centers without replacement from the previous 756 trading sessions using seed 42. Each window ends before the observed window begins, avoids every catalogued reaction and its adjacent sessions, and must support the same stocks and estimation rules. Refit the model for each date. The two-sided empirical tail proportion is `(1 + count(|placebo CAAR| ≥ |observed CAAR|)) / (1 + draws)`. The downloadable values are decimal log returns. Placebo windows may overlap each other, unlisted events can occur and market regimes change. A large tail proportion weakens evidence that the result is unusual. Neither test establishes causality.
+
+**IV history limitation.** This dashboard’s yfinance options feed supplies the current chain only. It has no archived option snapshots. The spread compares current ATM IV with the latest 21-session realized volatility. The dashed line is a single current reference across the selected realized history. A historical IV series or historical IV-minus-realized spread requires archived chains or a historical IV provider.
 
 **Implied volatility surface.** Each strike shows the mean of available call and put IV for that expiry. The surface interpolates between strikes for display. The mean plane and the smile use observed quotes. ATM IV comes from the quoted strike nearest the latest close. The spread subtracts annualized 21-day realized log-return volatility from current ATM IV and is expressed in percentage points. The date filter applies to realized volatility history. The dashed reference line represents a single current ATM quote for the selected expiry. Put–call ratios use contract volume, with open interest as a labeled fallback when volume is unavailable.
 

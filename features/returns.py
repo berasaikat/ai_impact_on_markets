@@ -12,6 +12,8 @@ import pandas as pd
 import statsmodels.api as sm
 
 from config import ESTIMATION_WINDOW, EVENT_WINDOW, MIN_ESTIMATION_DAYS
+from data.event_catalogue import AI_EVENTS
+from features.event_study import StudyCalendar, event_position
 
 logger = logging.getLogger(__name__)
 
@@ -285,15 +287,6 @@ def multi_event_car(
     return summarize_car(paths)
 
 
-def event_position(index: pd.DatetimeIndex, event_date: str) -> int:
-    """Anchor day zero to the announcement or the next market session."""
-    pos = index.get_indexer([pd.Timestamp(event_date)], method="backfill",
-                            tolerance=pd.Timedelta(days=4))[0]
-    if pos < 0:
-        raise ValueError(f"No market session within four days of {event_date}")
-    return int(pos)
-
-
 def event_car_paths(
     ticker_returns: Dict[str, pd.Series],
     mkt_ret: pd.Series,
@@ -305,38 +298,8 @@ def event_car_paths(
     Use the benchmark calendar for every ticker. Dropping a missing session
     from one stock would move its observations to a different trading day.
     """
-    market = mkt_ret.dropna().sort_index()
-    est_start, est_end = ESTIMATION_WINDOW
-    paths = {}
-    for event in events:
-        try:
-            pos = event_position(market.index, event["date"])
-        except ValueError:
-            continue
-        if pos + min(window[0], est_start) < 0 or pos + window[1] >= len(market):
-            continue
-        estimation = market.iloc[pos + est_start:pos + est_end]
-        period = market.iloc[pos + window[0]:pos + window[1] + 1]
-        for symbol, returns in ticker_returns.items():
-            actual = returns.reindex(period.index)
-            if actual.isna().any():
-                continue
-            try:
-                alpha, beta, _ = estimate_market_model(
-                    returns.reindex(estimation.index), estimation, ESTIMATION_WINDOW
-                )
-                abnormal = compute_abnormal_returns(actual, period, alpha, beta)
-                car = compute_car(abnormal, event["date"], window)
-            except (IndexError, ValueError) as exc:
-                logger.warning("Skipping %s / %s: %s", symbol, event["label"], exc)
-                continue
-            paths[event["date"], event["label"], symbol] = car
-
-    matrix = pd.DataFrame(paths)
-    if not matrix.empty:
-        matrix.columns.names = ["date", "event", "ticker"]
-        matrix.index.name = "day_offset"
-    return matrix
+    calendar = StudyCalendar(ticker_returns, mkt_ret, [*AI_EVENTS, *events])
+    return calendar.study(events, window).paths
 
 
 def summarize_car(paths: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:

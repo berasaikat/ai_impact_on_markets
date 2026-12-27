@@ -9,8 +9,8 @@ from components.car_chart import car_chart
 from components.layout import illustration_uri
 from components.overview import sparkline
 from components.theme import CHART, EVENT_COLORS, PINE, RULE, RUST
-from config import BENCHMARK_TICKER, ESTIMATION_WINDOW
-from features.returns import event_position, summarize_car
+from config import BENCHMARK_TICKER
+from features.returns import summarize_car
 from features.volatility import realized_vol
 from utils.formatting import fmt_pct
 
@@ -114,28 +114,29 @@ def study_results(paths, events, days, show_individual):
     if comparison is not None:
         note += " The basket average includes the selected stock."
     if paths.shape[1] > 1:
-        note += " The shaded band is the 95% confidence interval for the mean."
+        note += " The shaded 95% band is approximate. Overlaps and co-movement can narrow it artificially."
     st.caption(note)
     st.subheader("Basket statistics")
     metrics = st.columns(4)
     metrics[0].metric("CAAR at t=0", fmt_pct(mean.loc[0]))
     metrics[1].metric(f"CAAR at t=+{days}", fmt_pct(mean.loc[days]))
-    metrics[2].metric("Pre-event drift (−5 to −1)", fmt_pct(mean.loc[-5:-1].mean()))
+    metrics[2].metric("Pre-event CAR (−5 to −1)", fmt_pct(mean.loc[-1] - mean.get(-6, 0)))
     metrics[3].metric("CI width at t=0", fmt_pct(interval.CI_upper - interval.CI_lower, sign=False))
 
 
-def volatility_chart(paths, returns, market, days):
+def volatility_chart(result, returns, market, days):
     """Use the same valid stock-event pairs and calendar as the CAR chart."""
     fig = go.Figure()
     values = {}
+    paths = result.paths
     for ticker in paths.columns.unique("ticker"):
         rv = realized_vol(returns[ticker].to_frame(ticker), window=21, annualize=True)
         series = rv[ticker + "_RVol"].reindex(market.index)
         pairs = paths.xs(ticker, axis=1, level="ticker")
-        positions = [event_position(market.index, when) for when, _ in pairs]
+        positions = [result.sessions[key] for key in pairs]
         values[ticker] = [
-            sum(series.iloc[pos + start:pos + stop].mean() for pos in positions) / len(positions)
-            for start, stop in [(-days, days + 1), ESTIMATION_WINDOW]
+            sum(series.iloc[pos-days:pos+days+1].mean() for pos in positions) / len(positions),
+            sum(series.iloc[result.estimation[key]].mean() for key in pairs) / len(positions),
         ]
     for i, (label, color) in enumerate([("Event window", RUST), ("Estimation window", PINE)]):
         fig.add_bar(x=list(values), y=[v[i] for v in values.values()], name=label, marker_color=color)

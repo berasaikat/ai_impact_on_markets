@@ -4,7 +4,7 @@ from datetime import timedelta
 import plotly.graph_objects as go
 import streamlit as st
 
-from components.candlestick import annotated_candlestick
+from components.candlestick import PRICE_PERIODS, add_event_markers, annotated_candlestick, price_window
 from components.layout import summary, view_all_events
 from components.overview import rankings, returns_chart
 from components.theme import CHART, PINE, RULE, RUST
@@ -98,20 +98,34 @@ metrics[1].metric("Max drawdown", fmt_pct((df.Close / df.Close.cummax() - 1).min
 metrics[2].metric("Annual volatility", fmt_pct(risk * 252**.5, sign=False))
 metrics[3].metric("Sharpe ratio", fmt_ratio(daily.mean() / risk * 252**.5 if risk > 0 else None))
 
-visible_events = events_in_range(events, first.date(), last.date()) if show_events else []
-if chart_type == "Candlestick" and {"Open", "High", "Low", "Volume"} <= set(df):
-    fig = annotated_candlestick(df, visible_events, ticker=ticker)
-else:
-    fig = go.Figure(go.Scatter(x=df.index, y=df.Close, name=ticker, mode="lines"))
-    fig.update_layout(**CHART, title=f"{ticker} · Adjusted close")
-    fig.update_yaxes(gridcolor=RULE)
-    fig.update_xaxes(showgrid=False)
-    for event in visible_events:
-        fig.add_vline(x=event["date"], line_dash="dot", line_color=RUST, line_width=1)
-st.plotly_chart(fig, theme=None, width="stretch")
-if visible_events:
-    with st.expander(f"AI events in this period ({len(visible_events)})"):
-        st.dataframe(visible_events, hide_index=True, width="stretch")
+
+@st.fragment
+def price_chart(frame, symbol, style, announcements):
+    candles = style == "Candlestick" and {"Open", "High", "Low", "Volume"} <= set(frame)
+    st.subheader(f"{symbol} · {'Price & Volume' if candles else 'Adjusted close'}")
+    period = st.segmented_control("Price chart range", PRICE_PERIODS, default="All",
+                                  key="price_period", label_visibility="collapsed")
+    visible = price_window(frame, period or "All")
+    first_day, last_day = visible.index[0], visible.index[-1]
+    markers = events_in_range(announcements, first_day.date(), last_day.date())
+    if candles:
+        fig = annotated_candlestick(visible, markers, ticker=symbol)
+    else:
+        fig = go.Figure(go.Scatter(x=visible.index, y=visible.Close, name=symbol,
+                                   mode="lines" if len(visible) > 1 else "markers"))
+        fig.update_layout(**CHART)
+        fig.update_yaxes(gridcolor=RULE)
+        fig.update_xaxes(showgrid=False)
+        add_event_markers(fig, markers)
+    fig.update_layout(title_text=None, margin_t=26)
+    st.plotly_chart(fig, theme=None, width="stretch")
+    st.caption(f"{first_day:%d %b %Y} – {last_day:%d %b %Y} · {len(visible):,} trading sessions")
+    if markers:
+        with st.expander(f"AI events in this period ({len(markers)})"):
+            st.dataframe(markers, hide_index=True, width="stretch")
+
+
+price_chart(df, ticker, chart_type, events if show_events else [])
 
 left, right = st.columns([1.35, 1])
 with left:

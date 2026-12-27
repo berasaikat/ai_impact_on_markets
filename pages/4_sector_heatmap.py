@@ -12,17 +12,24 @@ from components.theme import CHART, RULE, RUST
 from config import AI_INDEX_TICKER, AI_TICKERS, ALL_TICKERS, BENCHMARK_TICKER, ROLLING_BETA_WINDOW
 from data import fetch_ohlcv, get_ai_basket, get_ai_events
 from features.beta import beta_change_event, rolling_beta
+from features.event_study import event_position
 from features.overview import events_in_range
 from features.returns import log_returns
 
 
-def event_changes(series, events):
+def event_changes(series, events, sessions):
     rows = []
     for event in events[:5]:
-        changes = pd.DataFrame([beta_change_event(s, event["date"]) for s in series.values()])
+        try:
+            reaction = sessions[event_position(sessions, event)].date().isoformat()
+        except ValueError:
+            continue
+        changes = pd.DataFrame([beta_change_event(s, reaction) for s in series.values() if reaction in s.index])
+        if changes.empty:
+            continue
         paired = changes.dropna(subset=["delta"])
         if not paired.empty:
-            rows.append({"Date": event["date"], "Event": event["label"], "Stocks": len(paired),
+            rows.append({"Date": event["date"], "Day 0": reaction, "Event": event["label"], "Stocks": len(paired),
                          "Before": paired.pre_beta.mean(), "After": paired.post_beta.mean(),
                          "Change": paired.delta.mean()})
     if rows:
@@ -124,6 +131,7 @@ if focus:
     fig.update_yaxes(gridcolor=RULE)
     st.plotly_chart(fig, theme=None, width="stretch")
     with st.expander("Beta changes around recent AI events"):
-        event_changes({t: betas[t] for t in focus}, events_in_range(get_ai_events(), start, end))
+        event_changes({t: betas[t] for t in focus}, events_in_range(get_ai_events(), start, end),
+                      returns[benchmark].dropna().index)
 else:
     st.info("Select a stock to compare beta and event changes.")

@@ -7,6 +7,55 @@ import pandas as pd
 import pytest
 
 from features.overview import events_in_range, featured_events, period_returns
+from components.candlestick import annotated_candlestick, price_window
+from components.date_range import preset_ranges
+
+
+def test_date_presets():
+    bounds = preset_ranges(date(2024, 5, 31))
+    assert bounds["Past 3 months"] == (date(2024, 2, 29), date(2024, 5, 31))
+    assert bounds["Past month"][0] == date(2024, 4, 30)
+    assert bounds["Year to date"][0] == date(2024, 1, 1)
+    assert bounds["All history"][0] == date(2022, 1, 1)
+    assert preset_ranges(date(2024, 2, 29))["Past year"][0] == date(2023, 2, 28)
+
+
+def open_dates(app):
+    # AppTest represents the popover as a block without a click method.
+    app.session_state["period_picker"] = True
+    app.run()
+    assert not app.date_input
+
+
+def enter_dates(app, start, end, action="Apply"):
+    open_dates(app)
+    app.session_state["period_picker"] = True
+    app.button(key="custom_dates").click().run()
+    app.date_input(key="draft_start").set_value(start)
+    app.date_input(key="draft_end").set_value(end)
+    app.session_state["period_picker"] = True
+    next(b for b in app.button if b.label == action).click().run()
+    assert not app.exception
+
+
+def test_price_ranges_end_at_last_close_and_keep_panels_aligned():
+    prices = fake_prices(["NVDA"], "2022-01-01", "2024-06-01")["NVDA"]
+    for period, start in [("1M", "2024-04-30"), ("3M", "2024-02-29"),
+                          ("6M", "2023-11-30"), ("YTD", "2024-01-01"),
+                          ("1Y", "2023-05-31"), ("All", "2022-01-03")]:
+        visible = price_window(prices, period)
+        pd.testing.assert_frame_equal(visible, prices.loc[start:])
+        chart = annotated_candlestick(visible)
+        for trace in chart.data:
+            assert list(trace.x) == list(visible.index)
+    short = prices.tail(10)
+    pd.testing.assert_frame_equal(price_window(short, "1M"), short)
+    events = [{"date": "2024-03-12"}, {"date": "2024-05-20"}]
+    for period, dates in [("1M", {"2024-05-20"}), ("3M", {"2024-03-12", "2024-05-20"})]:
+        chart = annotated_candlestick(price_window(prices, period), events)
+        assert {(s.xref, s.x0) for s in chart.layout.shapes} == {
+            (axis, day) for axis in ("x", "x2") for day in dates
+        }
 
 
 def test_common_dates_and_weights():
@@ -48,7 +97,7 @@ def test_overview_flow(monkeypatch):
     monkeypatch.setattr(data, "fetch_ohlcv", fake_prices)
     app = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=20).run()
     assert not app.exception
-    app.date_input[0].set_value((date(2025, 4, 1), date(2025, 6, 30))).run()
+    enter_dates(app, date(2025, 4, 1), date(2025, 6, 30))
     app.button(key="compare_MSFT").click().run()
     assert not app.exception
     assert app.session_state["primary_ticker"] == "MSFT"
@@ -74,11 +123,16 @@ def test_global_filters(monkeypatch):
     app.selectbox(key="basket_input").select("AI Adjacent").run()
     assert not app.exception
     assert app.session_state["primary_ticker"] == "AVGO"
-    app.date_input[0].set_value((date(2025, 4, 1), date(2025, 6, 30))).run()
-    app.date_input[0].set_value((date(2025, 4, 1),)).run()
-    assert not app.exception
-    assert app.info
-    assert app.session_state["end_date"] == date(2025, 6, 30)
+    assert app.session_state["start_date"] == preset_ranges(date.today())["Past 3 months"][0]
+    open_dates(app)
+    next(b for b in app.button if b.label == "Past 6 months").click().run()
+    start, end = preset_ranges(date.today())["Past 6 months"]
+    assert app.session_state["start_date"] == start
+    enter_dates(app, date(2025, 4, 1), date(2025, 6, 30), "Cancel")
+    assert app.session_state["start_date"] == start
+    enter_dates(app, date(2025, 6, 30), date(2025, 4, 1))
+    assert app.error and app.session_state["end_date"] == end
+    assert app.session_state["start_date"] == start
 
 
 def test_batched_prices_handle_partial_history(monkeypatch):
@@ -111,12 +165,15 @@ def test_event_timeline(monkeypatch):
     def rows():
         return [button for button in app.button if (button.key or "").startswith("event_")]
 
-    assert len(rows()) == len(events_in_range(data.get_ai_events(), date(2022, 1, 1), date.today()))
+    assert len(rows()) == len(events_in_range(data.get_ai_events(), app.session_state["start_date"], date.today()))
     assert [h.value for h in app.header] == sorted([h.value for h in app.header], reverse=True)
     # Start directly on the timeline so AppTest doesn't replay stale widgets
     # from the overview after the programmatic page switch.
     app = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=25)
     app.switch_page("pages/events.py").run()
+    next(b for b in app.button if b.label == "Show all dates").click().run()
+    assert app.session_state["period_name"] == "All history"
+    assert len(rows()) == len(events_in_range(data.get_ai_events(), date(2022, 1, 1), date.today()))
     app.selectbox(key="event_year").select("2025").run()
     app.text_input(key="event_search").input("nvda FY26").run()
     assert len(rows()) == 3

@@ -1,7 +1,7 @@
 """
 config.py - Configuration constants for AI Market Dashboard
 
-All hardcoded values, ticker lists, event dates, and API keys live here.
+Shared settings, ticker lists and environment keys. Event sources live in data/event_catalogue.py.
 Import from this module across all other files.
 """
 
@@ -45,115 +45,11 @@ AI_ADJACENT_TICKERS = [
 ]
 
 # Combined universe for sector heatmap
-ALL_TICKERS = AI_TICKERS + AI_ADJACENT_TICKERS
+ALL_TICKERS = list(dict.fromkeys(AI_TICKERS + AI_ADJACENT_TICKERS))
 
 # Benchmark tickers
 BENCHMARK_TICKER: str = 'SPY'      # S&P 500 ETF (market proxy for OLS regressions)
 AI_INDEX_TICKER: str = 'QQQ'       # Nasdaq 100 ETF (AI sector benchmark)
-
-# ============================================================================
-# AI EVENT DATES
-# ============================================================================
-# Format: {'label': str, 'date': 'YYYY-MM-DD', 'category': str}
-# Categories: 'model_release', 'earnings', 'partnership', 'regulatory', 'hardware'
-
-AI_EVENTS = [
-    # 2022 - ChatGPT Launch Era
-    {'label': 'ChatGPT Launch', 'date': '2022-11-30', 'category': 'model_release'},
-    {'label': 'GPT-4 Release', 'date': '2023-03-14', 'category': 'model_release'},
-    {'label': 'Bing AI Launch', 'date': '2023-02-07', 'category': 'model_release'},
-    {'label': 'Bard/Gemini Launch', 'date': '2023-03-21', 'category': 'model_release'},
-    {'label': 'Meta Llama Release', 'date': '2023-02-24', 'category': 'model_release'},
-    {'label': 'Midjourney V5', 'date': '2023-03-15', 'category': 'model_release'},
-    {'label': 'Adobe Firefly', 'date': '2023-03-21', 'category': 'model_release'},
-    
-    # 2023 - Major Model Updates
-    {'label': 'GPT-4 Turbo', 'date': '2023-11-06', 'category': 'model_release'},
-    {'label': 'Elon Musk xAI Launch', 'date': '2023-07-12', 'category': 'model_release'},
-    {'label': 'Claude 2 Release', 'date': '2023-07-11', 'category': 'model_release'},
-    {'label': 'Meta Llama 2', 'date': '2023-07-18', 'category': 'model_release'},
-    {'label': 'Google Gemini Pro', 'date': '2023-12-06', 'category': 'model_release'},
-    {'label': 'Mistral 7B Release', 'date': '2023-09-27', 'category': 'model_release'},
-    
-    # 2024 - Continued Innovation
-    {'label': 'Sora Launch', 'date': '2024-02-15', 'category': 'model_release'},
-    {'label': 'Claude 3 Release', 'date': '2024-03-04', 'category': 'model_release'},
-    {'label': 'Grok-1.5', 'date': '2024-03-28', 'category': 'model_release'},
-    {'label': 'Meta Llama 3', 'date': '2024-04-18', 'category': 'model_release'},
-    {'label': 'GPT-4o', 'date': '2024-05-13', 'category': 'model_release'},
-    {'label': 'Apple AI Announcement', 'date': '2024-06-10', 'category': 'model_release'},
-    
-    # Key Earnings Events
-    {'label': 'NVDA Earnings Q1 2023', 'date': '2023-05-24', 'category': 'earnings'},
-    {'label': 'NVDA Earnings Q2 2023', 'date': '2023-08-23', 'category': 'earnings'},
-    {'label': 'NVDA Earnings Q3 2023', 'date': '2023-11-21', 'category': 'earnings'},
-    {'label': 'NVDA Earnings Q4 2023', 'date': '2024-02-21', 'category': 'earnings'},
-    {'label': 'MSFT Earnings (AI focus)', 'date': '2023-04-25', 'category': 'earnings'},
-    {'label': 'MSFT Earnings (Copilot)', 'date': '2023-10-24', 'category': 'earnings'},
-    {'label': 'GOOGL Earnings (Gemini)', 'date': '2023-10-24', 'category': 'earnings'},
-    
-    # Regulatory Events
-    {'label': 'EU AI Act Draft', 'date': '2023-06-14', 'category': 'regulatory'},
-    {'label': 'Biden AI Executive Order', 'date': '2023-10-30', 'category': 'regulatory'},
-    {'label': 'EU AI Act Final', 'date': '2024-03-13', 'category': 'regulatory'},
-    
-    # Partnerships & Acquisitions
-    {'label': 'Microsoft-OpenAI Deepening', 'date': '2023-01-23', 'category': 'partnership'},
-    {'label': 'Google-Anthropic Investment', 'date': '2023-10-27', 'category': 'partnership'},
-    {'label': 'AWS-Anthropic Partnership', 'date': '2023-09-25', 'category': 'partnership'},
-    {'label': 'Microsoft-Inflection Deal', 'date': '2024-03-19', 'category': 'partnership'},
-
-    # H2 2024 - Agentic & Reasoning Era
-    {'label': 'Claude 3.5 Sonnet', 'date': '2024-06-21', 'category': 'model_release'},
-    {'label': 'Meta Llama 3.1 (405B)', 'date': '2024-07-23', 'category': 'model_release'},
-    {'label': 'Grok-2 Release', 'date': '2024-08-13', 'category': 'model_release'},
-    {'label': 'OpenAI o1-preview', 'date': '2024-09-12', 'category': 'model_release'},
-    {'label': 'Claude 3.5 Sonnet v2 (Computer Use)', 'date': '2024-10-22', 'category': 'model_release'},
-    {'label': 'OpenAI o1 Full Release', 'date': '2024-12-05', 'category': 'model_release'},
-    {'label': 'Gemini 2.0 Flash', 'date': '2024-12-11', 'category': 'model_release'},
-
-    # 2025 - Reasoning Models, Mega-Infrastructure & Regulation
-    {'label': 'DeepSeek-R1 Release', 'date': '2025-01-20', 'category': 'model_release'},
-    {'label': 'Stargate $500B Project', 'date': '2025-01-21', 'category': 'partnership'},
-    {'label': 'Trump AI Executive Order', 'date': '2025-01-23', 'category': 'regulatory'},
-    {'label': 'DeepSeek-R1 Market Selloff', 'date': '2025-01-27', 'category': 'model_release'},
-    {'label': 'Grok 3 Release', 'date': '2025-02-17', 'category': 'model_release'},
-    {'label': 'NVDA Earnings Q4 FY25', 'date': '2025-02-26', 'category': 'earnings'},
-    {'label': 'GPT-4.5 Research Preview', 'date': '2025-02-27', 'category': 'model_release'},
-    {'label': 'Meta Llama 4 Release', 'date': '2025-04-05', 'category': 'model_release'},
-    {'label': 'Claude 4 Release', 'date': '2025-05-22', 'category': 'model_release'},
-    {'label': 'NVDA Earnings Q1 FY26', 'date': '2025-05-28', 'category': 'earnings'},
-    {'label': 'Meta-Scale AI $14B Deal', 'date': '2025-06-12', 'category': 'partnership'},
-    {'label': 'Gemini 2.5 GA', 'date': '2025-06-17', 'category': 'model_release'},
-    {'label': 'Grok 4 Release', 'date': '2025-07-09', 'category': 'model_release'},
-    {'label': 'EU AI Act GPAI Rules', 'date': '2025-08-02', 'category': 'regulatory'},
-    {'label': 'GPT-5 Launch', 'date': '2025-08-07', 'category': 'model_release'},
-    {'label': 'NVDA Earnings Q2 FY26', 'date': '2025-08-27', 'category': 'earnings'},
-    {'label': 'Oracle-OpenAI $300B Deal', 'date': '2025-09-10', 'category': 'partnership'},
-    {'label': 'NVIDIA-OpenAI 10GW Deal', 'date': '2025-09-22', 'category': 'partnership'},
-    {'label': 'NVDA Earnings Q3 FY26', 'date': '2025-11-19', 'category': 'earnings'},
-    {'label': 'Claude Opus 4.5', 'date': '2025-11-24', 'category': 'model_release'},
-
-    # 2026 - Frontier Models, Vera Rubin & EU Enforcement
-    {'label': 'Claude Opus 4.6', 'date': '2026-02-05', 'category': 'model_release'},
-    {'label': 'GPT-5.3 Release', 'date': '2026-02-05', 'category': 'model_release'},
-    {'label': 'Gemini 3.1 Pro Preview', 'date': '2026-02-19', 'category': 'model_release'},
-    {'label': 'NVDA Earnings Q4 FY26', 'date': '2026-02-25', 'category': 'earnings'},
-    {'label': 'GPT-5.4 Release', 'date': '2026-03-05', 'category': 'model_release'},
-    {'label': 'NVIDIA Vera Rubin Launch', 'date': '2026-03-16', 'category': 'hardware'},
-    {'label': 'DeepSeek-V4 Preview', 'date': '2026-04-24', 'category': 'model_release'},
-    {'label': 'Gemini 3.5 Flash', 'date': '2026-05-19', 'category': 'model_release'},
-    {'label': 'NVDA Earnings Q1 FY27', 'date': '2026-05-20', 'category': 'earnings'},
-    {'label': 'Claude 5 Series Launch', 'date': '2026-06-30', 'category': 'model_release'},
-    {'label': 'GPT-5.6 Family Release', 'date': '2026-07-09', 'category': 'model_release'},
-    {'label': 'EU AI Act Full Enforcement', 'date': '2026-08-02', 'category': 'regulatory'},
-    {'label': 'DeepSeek-V4-Pro GA', 'date': '2026-08-13', 'category': 'model_release'},
-    {'label': 'NVDA Earnings Q2 FY27', 'date': '2026-08-26', 'category': 'earnings'},
-    {'label': 'Gemini 4 Argon GA', 'date': '2026-10-13', 'category': 'model_release'},
-    {'label': 'NVDA Earnings Q3 FY27', 'date': '2026-11-17', 'category': 'earnings'},
-    {'label': 'Gemini 4 Neon', 'date': '2026-11-18', 'category': 'model_release'},
-    {'label': 'Gemini Helium', 'date': '2026-12-18', 'category': 'model_release'},
-]
 
 # ============================================================================
 # FRED ECONOMIC SERIES
@@ -237,9 +133,8 @@ COLOR_CATEGORIES = {
     'hardware': '#9B59B6',         # Violet
 }
 
-# Default date range (last 2 years)
+# Start of the dashboard's "All history" preset.
 DEFAULT_START_DATE = '2022-01-01'
-DEFAULT_END_DATE = '2025-01-01'
 
 # Chart defaults
 CHART_HEIGHT = 600
@@ -270,12 +165,10 @@ RISK_FREE_RATE = 0.045
 #     }
 #     return categories.get(category, [])
 
-# def get_events_by_category(category: str = None) -> list:
-#     """Return events filtered by category."""
-#     if category is None:
-#         return AI_EVENTS
-#     return [e for e in AI_EVENTS if e.get('category') == category]
 
-# def get_event_dates() -> list:
-#     """Return just the dates of all AI events."""
-#     return [e['date'] for e in AI_EVENTS]
+def __getattr__(name):
+    """Keep legacy config.AI_EVENTS imports working without loading data during setup."""
+    if name == "AI_EVENTS":
+        from data.event_catalogue import AI_EVENTS
+        return AI_EVENTS
+    raise AttributeError(name)

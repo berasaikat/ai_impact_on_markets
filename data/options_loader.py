@@ -73,10 +73,14 @@ def build_iv_matrix(ticker: str, max_expiries: int = 8) -> pd.DataFrame:
         logger.warning(f"Error fetching spot price for {ticker}: {e}")
         return pd.DataFrame()
 
+    chains = {exp: fetch_options_chain(ticker, exp) for exp in expiries}
+    return iv_matrix_from_chains(chains, spot_price)
+
+
+def iv_matrix_from_chains(chains, spot_price: float) -> pd.DataFrame:
+    """Average call and put IV at each strike using one shared set of chains."""
     iv_data = []
-    
-    for exp in expiries:
-        calls, puts = fetch_options_chain(ticker, exp)
+    for exp, (calls, puts) in chains.items():
         
         combined = pd.concat([calls, puts], ignore_index=True)
         if combined.empty or 'strike' not in combined.columns or 'impliedVolatility' not in combined.columns:
@@ -94,10 +98,8 @@ def build_iv_matrix(ticker: str, max_expiries: int = 8) -> pd.DataFrame:
     iv_matrix = all_iv.pivot(index='strike', columns='expiry', values='impliedVolatility')
     iv_matrix = iv_matrix.dropna(how='all')
     
-    lower_bound = spot_price * 0.4
-    upper_bound = spot_price * 1.6
-    
-    iv_matrix = iv_matrix[(iv_matrix.index >= lower_bound) & (iv_matrix.index <= upper_bound)]
+    if np.isfinite(spot_price):
+        iv_matrix = iv_matrix.loc[iv_matrix.index.to_series().between(spot_price * .4, spot_price * 1.6)]
     
     iv_matrix.index = iv_matrix.index.astype('float64')
     iv_matrix = iv_matrix.sort_index(ascending=True)
@@ -107,19 +109,21 @@ def build_iv_matrix(ticker: str, max_expiries: int = 8) -> pd.DataFrame:
 @cached(ttl=1800)
 def get_put_call_ratio(ticker: str, expiry: str) -> float:
     """Compute put-call ratio by volume for a given expiry."""
-    calls, puts = fetch_options_chain(ticker, expiry)
-    if calls.empty and puts.empty:
-        return np.nan
-        
-    calls_vol = calls['volume'].sum() if 'volume' in calls.columns else 0
-    puts_vol = puts['volume'].sum() if 'volume' in puts.columns else 0
-    
-    if calls_vol == 0 and puts_vol == 0:
-        calls_vol = calls['openInterest'].sum() if 'openInterest' in calls.columns else 0
-        puts_vol = puts['openInterest'].sum() if 'openInterest' in puts.columns else 0
-        
-    if calls_vol == 0 or pd.isna(calls_vol):
-        logger.warning(f"Calls volume/OI is 0 for {ticker} at {expiry}. PCR is undefined.")
-        return np.nan
-        
-    return float(puts_vol / calls_vol)
+    ratio, _ = put_call_stats(*fetch_options_chain(ticker, expiry))
+    return ratio
+
+
+def put_call_stats(calls: pd.DataFrame, puts: pd.DataFrame) -> Tuple[float, str]:
+    """Return both the ratio and its basis, including the open-interest fallback."""
+    for field, label in [("volume", "Volume"), ("openInterest", "Open interest")]:
+        if field not in calls or field not in puts:
+            continue
+        denominator = calls[field].sum(min_count=1)
+        numerator = puts[field].sum(min_count=1)
+        if pd.isna(denominator) or pd.isna(numerator):
+            continue
+        if denominator > 0:
+            return float(numerator / denominator), label
+        if numerator > 0:
+            break
+    return np.nan, "Unavailable"

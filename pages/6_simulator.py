@@ -1,498 +1,164 @@
-# pages/6_simulator.py
-"""
-Portfolio Simulator page: Custom AI stock basket weights, rebalancing
-simulation, benchmark comparison, drawdown analysis, and monthly returns heatmap.
-"""
-
-import logging
-import traceback
-from typing import Dict, List
+"""Backtest a weighted stock portfolio against SPY over common trading dates."""
+from datetime import timedelta
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
-from components.theme import CHART, RULE
-from config import (
-    CACHE_TTL_SECONDS,
-    DEFAULT_INITIAL_CAPITAL,
-    DEFAULT_START_DATE,
-)
-from data.stock_loader import get_ai_basket, fetch_ohlcv, get_benchmark
+from components.heatmap import matrix_chart
+from components.research import series_chart, value_rows
+from config import BENCHMARK_TICKER, DEFAULT_INITIAL_CAPITAL, DEFAULT_REBALANCE_FREQUENCY
+from data import fetch_ohlcv, get_ai_basket
+from features.portfolio import build_monthly_returns_matrix, compute_metrics, simulate_portfolio_nav
 from features.returns import log_returns
 from utils.formatting import fmt_dollar, fmt_pct, fmt_ratio
 
-logger = logging.getLogger(__name__)
+
+def adjust_weights(symbols, equal):
+    keys = [f"weight_{symbol}" for symbol in symbols]
+    total = sum(st.session_state[key] for key in keys)
+    for key in keys:
+        st.session_state[key] = 100 / len(keys) if equal or not total else 100 * st.session_state[key] / total
 
 
-# ── Read global session state ────────────────────────────────────────────────
-start_date = st.session_state.get(
-    "start_date", pd.Timestamp(DEFAULT_START_DATE).date()
-)
-end_date = st.session_state.get("end_date", pd.Timestamp.today().date())
-basket = st.session_state.get("basket", "AI Pure-Play")
-ticker_options = list(dict.fromkeys(get_ai_basket(basket)))
+def allocation_editor(symbols, saved):
+    with st.expander("Edit weights"):
+        left, right = st.columns(2)
+        left.button("Equal weights", on_click=adjust_weights, args=(symbols, True), key="weights_equal")
+        right.button("Normalise", on_click=adjust_weights, args=(symbols, False), key="weights_normalise")
+        inputs = {}
+        cols = st.columns(min(5, len(symbols)))
+        for i, symbol in enumerate(symbols):
+            key = f"weight_{symbol}"
+            if key not in st.session_state:
+                st.session_state[key] = saved.get(symbol, 100 / len(symbols))
+            inputs[symbol] = cols[i % len(cols)].number_input(
+                f"{symbol} (%)", min_value=0., max_value=100., step=1., format="%.2f", key=key)
+        st.caption(f"Entered total · {sum(inputs.values()):.2f}% · The simulation scales positive weights to 100%.")
+    return pd.Series(inputs)
 
-start_str = pd.Timestamp(start_date).strftime("%Y-%m-%d")
-end_str = (pd.Timestamp(end_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
 
-# ── Page-local sidebar controls ──────────────────────────────────────────────
-selected_tickers: List[str] = st.sidebar.multiselect(
-    "Tickers",
-    options=ticker_options,
-    default=ticker_options[:5],
-)
+def metric_table(portfolio, benchmark):
+    labels = {"total_return": "Total return", "annualised_return": "Annualised return",
+              "volatility": "Annualised volatility", "max_drawdown": "Maximum drawdown",
+              "sharpe": "Sharpe ratio", "sortino": "Sortino ratio", "calmar": "Calmar ratio"}
 
-if len(selected_tickers) > 10:
-    st.sidebar.warning(
-        f"You selected {len(selected_tickers)} tickers. "
-        "Consider selecting 10 or fewer for clearer weighting and faster loading."
-    )
+    def formatted(metrics):
+        return [fmt_ratio(metrics[k]) if k in ("sharpe", "sortino", "calmar")
+                else fmt_pct(metrics[k], sign=k != "volatility") for k in labels]
 
-if not selected_tickers:
-    st.info("Select at least one ticker in the sidebar to run the simulation.")
+    rows = {"Metric": list(labels.values()), "Portfolio": formatted(portfolio)}
+    if benchmark:
+        rows[BENCHMARK_TICKER] = formatted(benchmark)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+    st.caption("Annualised over 252 sessions. Sharpe and Sortino assume a zero risk-free rate. "
+               "Sortino uses the standard deviation of negative daily returns.")
+
+
+state = st.session_state
+symbols = list(dict.fromkeys(get_ai_basket(state.basket)))
+if state.get("simulation_basket") != state.basket:
+    state.simulation_basket = state.basket
+    state.simulation_symbols = symbols[:5]
+    state.simulation_weights = {}
+    state.sim_symbols = state.simulation_symbols
+    for symbol in symbols:
+        state.pop(f"weight_{symbol}", None)
+if "sim_symbols" not in state or any(s not in symbols for s in state.sim_symbols):
+    state.sim_symbols = state.simulation_symbols
+
+capital_col, freq_col, compare_col = st.columns([1, 1.25, 1], vertical_alignment="bottom")
+capital = capital_col.number_input("Starting capital ($)", min_value=1000, step=1000,
+                                   value=state.get("saved_capital", int(DEFAULT_INITIAL_CAPITAL)), key="sim_capital")
+frequencies = ["Daily", "Weekly", "Monthly", "Buy and hold"]
+frequency = freq_col.selectbox("Rebalance", frequencies, key="sim_frequency",
+                               index=frequencies.index(state.get("saved_frequency", DEFAULT_REBALANCE_FREQUENCY)))
+compare = compare_col.checkbox(f"Compare with {BENCHMARK_TICKER}", value=state.get("saved_compare", True),
+                               key="sim_compare")
+state.saved_capital, state.saved_frequency, state.saved_compare = capital, frequency, compare
+selected = st.multiselect("Holdings", symbols, key="sim_symbols")
+state.simulation_symbols = selected
+if not selected:
+    st.info("Choose one or more stocks to simulate a portfolio.")
     st.stop()
 
-# Ensure session_state holds a persistent weight for each selected ticker
-n_tickers = len(selected_tickers)
-default_w = 1.0 / n_tickers
-
-prev_tickers = st.session_state.get("p6_prev_tickers", [])
-if set(prev_tickers) != set(selected_tickers):
-    # Initialize newly added tickers to equal weight
-    for t in selected_tickers:
-        key = f"p6_weight_{t}"
-        if key not in st.session_state:
-            st.session_state[key] = default_w
-    st.session_state["p6_prev_tickers"] = list(selected_tickers)
-
-
-def _normalise_weights_callback(tickers: List[str]) -> None:
-    """Normalise session_state weights for active tickers to sum to 1.0."""
-    vals = {t: float(st.session_state.get(f"p6_weight_{t}", 0.0)) for t in tickers}
-    total_w = sum(vals.values())
-    if total_w > 0:
-        for t in tickers:
-            st.session_state[f"p6_weight_{t}"] = vals[t] / total_w
-    else:
-        equal_w = 1.0 / len(tickers)
-        for t in tickers:
-            st.session_state[f"p6_weight_{t}"] = equal_w
-
-
-st.sidebar.markdown("### Weights")
-weights: Dict[str, float] = {}
-for ticker in selected_tickers:
-    key = f"p6_weight_{ticker}"
-    if key not in st.session_state:
-        st.session_state[key] = default_w
-    weights[ticker] = st.sidebar.slider(
-        ticker,
-        min_value=0.0,
-        max_value=1.0,
-        step=0.01,
-        key=key,
-    )
-
-total_weight = sum(weights.values())
-if not np.isclose(total_weight, 1.0, atol=1e-3):
-    st.sidebar.warning(
-        f"Weights sum to {total_weight:.2f} (should be 1.00)."
-    )
-    st.sidebar.button(
-        "Normalise weights",
-        on_click=_normalise_weights_callback,
-        args=(selected_tickers,),
-    )
-
-start_capital = float(
-    st.sidebar.number_input(
-        "Starting capital ($)",
-        min_value=1_000,
-        value=int(DEFAULT_INITIAL_CAPITAL),
-        step=10_000,
-    )
-)
-
-rebalance_freq = st.sidebar.selectbox(
-    "Rebalance frequency",
-    options=["Daily", "Weekly", "Monthly", "None (buy-and-hold)"],
-    index=2,
-)
-
-compare_spy = st.sidebar.checkbox(
-    "Compare to SPY",
-    value=True,
-)
-
-
-# ── Cached data loaders ──────────────────────────────────────────────────────
-@st.cache_data(ttl=CACHE_TTL_SECONDS)
-def load_prices(
-    tickers: tuple, start: str, end: str
-) -> Dict[str, pd.DataFrame]:
-    """Fetch OHLCV data for selected tickers."""
-    return fetch_ohlcv(list(tickers), start, end)
-
-
-@st.cache_data(ttl=CACHE_TTL_SECONDS)
-def load_benchmark(start: str, end: str) -> pd.DataFrame:
-    """Fetch SPY/QQQ benchmark prices."""
-    return get_benchmark(start, end)
-
-
-# ── Portfolio simulation helpers ─────────────────────────────────────────────
-def simulate_portfolio_nav(
-    ret_matrix: pd.DataFrame,
-    weights_series: pd.Series,
-    initial_capital: float,
-    freq: str,
-) -> pd.Series:
-    """
-    Simulate portfolio NAV from aligned log returns matrix and target weights.
-
-    Supports 'Daily', 'Weekly', 'Monthly', and 'None (buy-and-hold)'.
-    """
-    # Convert log returns to simple returns for accurate dollar drift
-    simple_ret = np.expm1(ret_matrix)
-    w = weights_series.reindex(simple_ret.columns).fillna(0.0).values
-    dates = simple_ret.index
-
-    if freq == "Daily":
-        port_daily = simple_ret.values @ w
-        nav_vals = initial_capital * np.cumprod(1.0 + port_daily)
-        return pd.Series(nav_vals, index=dates, name="Portfolio_NAV")
-
-    # Holdings-based simulation for Weekly, Monthly, and Buy-and-Hold
-    holdings = initial_capital * w.copy()
-    nav_list = []
-    prev_period = None
-
-    for i, (dt, row) in enumerate(zip(dates, simple_ret.values)):
-        if freq == "Weekly":
-            iso = dt.isocalendar()
-            cur_period = (iso.year, iso.week)
-        elif freq == "Monthly":
-            cur_period = (dt.year, dt.month)
-        else:
-            cur_period = None
-
-        # Rebalance at start of new week/month before applying that day's return
-        if i > 0 and cur_period is not None and cur_period != prev_period:
-            total_val = holdings.sum()
-            holdings = total_val * w
-
-        holdings = holdings * (1.0 + row)
-        nav_list.append(holdings.sum())
-        prev_period = cur_period
-
-    return pd.Series(nav_list, index=dates, name="Portfolio_NAV")
-
-
-def compute_metrics(nav: pd.Series, initial_capital: float) -> Dict[str, float]:
-    """Compute the 7 portfolio performance and risk metrics."""
-    if nav.empty or initial_capital <= 0:
-        return {
-            "total_return": np.nan,
-            "annualised_return": np.nan,
-            "sharpe": np.nan,
-            "sortino": np.nan,
-            "max_drawdown": np.nan,
-            "calmar": np.nan,
-            "volatility": np.nan,
-        }
-
-    # Daily returns including day 1 vs initial_capital
-    first_ret = (nav.iloc[0] / initial_capital) - 1.0
-    daily_ret = nav.pct_change()
-    daily_ret.iloc[0] = first_ret
-    daily_ret = daily_ret.dropna()
-
-    n_days = len(nav)
-    total_return = (nav.iloc[-1] / initial_capital) - 1.0
-    annualised_return = (1.0 + total_return) ** (252.0 / n_days) - 1.0
-
-    ret_mean = float(daily_ret.mean())
-    ret_std = float(daily_ret.std(ddof=1)) if len(daily_ret) > 1 else np.nan
-    volatility = ret_std * np.sqrt(252.0) if pd.notna(ret_std) else np.nan
-
-    sharpe = (
-        (ret_mean / ret_std) * np.sqrt(252.0)
-        if pd.notna(ret_std) and ret_std > 0
-        else np.nan
-    )
-
-    downside = daily_ret[daily_ret < 0]
-    downside_std = float(downside.std(ddof=1)) if len(downside) > 1 else np.nan
-    sortino = (
-        (ret_mean / downside_std) * np.sqrt(252.0)
-        if pd.notna(downside_std) and downside_std > 0
-        else np.nan
-    )
-
-    drawdown = (nav / nav.cummax()) - 1.0
-    max_drawdown = float(drawdown.min())
-    calmar = (
-        abs(annualised_return / max_drawdown)
-        if max_drawdown != 0 and pd.notna(max_drawdown)
-        else np.nan
-    )
-
-    return {
-        "total_return": float(total_return),
-        "annualised_return": float(annualised_return),
-        "sharpe": float(sharpe) if pd.notna(sharpe) else np.nan,
-        "sortino": float(sortino) if pd.notna(sortino) else np.nan,
-        "max_drawdown": float(max_drawdown),
-        "calmar": float(calmar) if pd.notna(calmar) else np.nan,
-        "volatility": float(volatility) if pd.notna(volatility) else np.nan,
-    }
-
-
-def build_monthly_returns_matrix(nav: pd.Series) -> pd.DataFrame:
-    """Pivot monthly compounded returns into a Year × Month matrix."""
-    monthly_nav = nav.resample("ME").last()
-    monthly_ret = monthly_nav.pct_change().dropna()
-    if monthly_ret.empty:
-        return pd.DataFrame()
-
-    df = monthly_ret.to_frame(name="ret")
-    df["Year"] = df.index.year
-    df["Month"] = df.index.month
-
-    month_names = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ]
-    pivot = df.pivot(index="Year", columns="Month", values="ret")
-    pivot = pivot.reindex(columns=range(1, 13))
-    pivot.columns = month_names
-    return pivot
-
-
-# ── Main data loading & computation ──────────────────────────────────────────
-
-if total_weight <= 0:
-    st.warning("Total portfolio weight is 0. Increase a slider or click Normalise weights.")
+inputs = allocation_editor(selected, state.simulation_weights)
+state.simulation_weights = inputs.to_dict()
+if not inputs.sum():
+    st.info("Enter a positive weight or choose Equal weights in Edit weights.")
     st.stop()
-
-with st.spinner("Running portfolio simulation..."):
-    try:
-        prices = load_prices(tuple(selected_tickers), start_str, end_str)
-    except Exception:
-        st.error("Failed to fetch stock price data.")
-        logger.error(traceback.format_exc())
+weights = inputs[inputs > 0] / inputs.sum()
+tickers = list(weights.index)
+with st.spinner("Simulating portfolio performance…"):
+    prices = fetch_ohlcv(tickers + ([BENCHMARK_TICKER] if compare else []),
+                         state.start_date, state.end_date + timedelta(days=1))
+    close = pd.DataFrame({t: f.Close for t, f in prices.items() if "Close" in f}).sort_index()
+    close = close.where(close > 0).dropna(axis=1, how="all")
+    missing = [s for s in tickers if s not in close]
+    if missing:
+        st.warning("Missing prices for " + ", ".join(missing) + ". Remove these holdings or change the dates.")
         st.stop()
-
-    ret_cols = {}
-    for ticker in selected_tickers:
-        df_t = prices.get(ticker, pd.DataFrame())
-        if not df_t.empty and "Close" in df_t.columns:
-            lr = log_returns(df_t[["Close"]])
-            if "Close" in lr.columns:
-                ret_cols[ticker] = lr["Close"]
-
-    if not ret_cols:
-        st.error("No valid price data available for the selected tickers and date range.")
+    holdings = close[tickers].dropna()
+    if len(holdings) < 2:
+        st.info("Select a longer range with at least two shared closing prices.")
         st.stop()
+    returns = log_returns(holdings)
+    nav = simulate_portfolio_nav(returns, weights, capital, frequency)
+    metrics = compute_metrics(nav, capital)
+    # Both curves start at the same close. Keep day one out of the return count.
+    path = pd.concat([pd.Series([capital], index=holdings.index[:1]), nav])
+    market = None
+    benchmark_metrics = None
+    if compare and BENCHMARK_TICKER in close:
+        base = close[BENCHMARK_TICKER].reindex(path.index)
+        if base.notna().all():
+            market = capital * base / base.iloc[0]
+            benchmark_metrics = compute_metrics(market.iloc[1:], capital)
 
-    ret_matrix = pd.DataFrame(ret_cols).dropna()
-    if len(ret_matrix) < 2:
-        st.error("Insufficient overlapping trading days to simulate portfolio performance.")
-        st.stop()
-
-    weights_series = pd.Series(
-        {t: weights[t] for t in ret_matrix.columns}
-    )
-
-    nav = simulate_portfolio_nav(
-        ret_matrix=ret_matrix,
-        weights_series=weights_series,
-        initial_capital=start_capital,
-        freq=rebalance_freq,
-    )
-    metrics = compute_metrics(nav, start_capital)
-    drawdown_series = (nav / nav.cummax()) - 1.0
-
-    spy_nav = pd.Series(dtype=float, name="SPY_NAV")
-    if compare_spy:
-        try:
-            bench_df = load_benchmark(start_str, end_str)
-            if not bench_df.empty and "SPY_Close" in bench_df.columns:
-                spy_close = bench_df["SPY_Close"].reindex(nav.index).ffill().dropna()
-                if not spy_close.empty:
-                    spy_nav = start_capital * (spy_close / spy_close.iloc[0])
-                    spy_nav.name = "SPY_NAV"
-        except Exception:
-            logger.error(traceback.format_exc())
-
-# ── Row 1: Metric Cards ──────────────────────────────────────────────────────
-col1, col2, col3, col4 = st.columns(4)
-with col1:
-    st.metric(
-        "Total Return",
-        fmt_pct(metrics["total_return"]),
-        delta=fmt_dollar(nav.iloc[-1] - start_capital),
-    )
-with col2:
-    st.metric(
-        "Sharpe Ratio",
-        fmt_ratio(metrics["sharpe"]),
-    )
-with col3:
-    st.metric(
-        "Max Drawdown",
-        fmt_pct(metrics["max_drawdown"]),
-    )
-with col4:
-    st.metric(
-        "Annualised Volatility",
-        fmt_pct(metrics["volatility"], sign=False),
-    )
-
-# ── Row 2: NAV Line Chart (full width) ───────────────────────────────────────
-st.markdown("---")
-st.subheader(
-    f"Portfolio NAV ({rebalance_freq}) — {fmt_dollar(start_capital, decimals=0)} Initial"
-)
-
-fig_nav = go.Figure()
-fig_nav.add_trace(
-    go.Scatter(
-        x=nav.index,
-        y=nav.values,
-        mode="lines",
-        name="AI Portfolio",
-        line=dict(color="#345B48", width=2.2),
-        hovertemplate="Date: %{x|%Y-%m-%d}<br>Portfolio NAV: $%{y:,.2f}<extra></extra>",
-    )
-)
-
-if compare_spy and not spy_nav.empty:
-    fig_nav.add_trace(
-        go.Scatter(
-            x=spy_nav.index,
-            y=spy_nav.values,
-            mode="lines",
-            name="S&P 500 (SPY)",
-            line=dict(color="#4B9CD3", width=1.8, dash="dash"),
-            hovertemplate="Date: %{x|%Y-%m-%d}<br>SPY NAV: $%{y:,.2f}<extra></extra>",
-        )
-    )
-
-fig_nav.update_layout(
-    title=dict(text="Growth of Initial Capital", font=dict(size=15)),
-    **CHART,
-    margin=dict(l=40, r=40, t=60, b=40),
-    hovermode="x unified",
-    xaxis=dict(
-        title="Date",
-        showgrid=True,
-        gridcolor=RULE,
-    ),
-    yaxis=dict(
-        title="Portfolio Value (USD)",
-        tickprefix="$",
-        tickformat=",.0f",
-        showgrid=True,
-        gridcolor=RULE,
-    ),
-    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-    height=440,
-)
-st.plotly_chart(fig_nav, theme=None, width="stretch")
-
-# ── Row 3: Drawdown Chart (left) + Monthly Returns Heatmap (right) ───────────
-st.markdown("---")
-col_left, col_right = st.columns(2)
-
-with col_left:
-    st.subheader("Portfolio Drawdown")
-    fig_dd = go.Figure()
-    fig_dd.add_trace(
-        go.Scatter(
-            x=drawdown_series.index,
-            y=drawdown_series.values,
-            mode="lines",
-            name="Drawdown",
-            line=dict(color="#97482E", width=1.5),
-            fill="tozeroy",
-            fillcolor="rgba(231, 76, 60, 0.3)",
-            hovertemplate="Date: %{x|%Y-%m-%d}<br>Drawdown: %{y:.2%}<extra></extra>",
-        )
-    )
-    fig_dd.update_layout(
-        title=dict(text="Underwater Curve (Peak-to-Trough)", font=dict(size=14)),
-        **CHART,
-        margin=dict(l=40, r=40, t=60, b=40),
-        xaxis=dict(
-            title="Date",
-            showgrid=True,
-            gridcolor=RULE,
-        ),
-        yaxis=dict(
-            title="Drawdown",
-            tickformat=".0%",
-            showgrid=True,
-            gridcolor=RULE,
-        ),
-        height=380,
-    )
-    st.plotly_chart(fig_dd, theme=None, width="stretch")
-
-with col_right:
-    st.subheader("Monthly Returns Heatmap")
-    monthly_pivot = build_monthly_returns_matrix(nav)
-    if monthly_pivot.empty:
-        st.info("Not enough data to compute monthly returns.")
+with st.container(key="research_summary"):
+    a, b, c, d = st.columns(4)
+    a.metric("Final value", fmt_dollar(path.iloc[-1], 0))
+    b.metric("Total return", fmt_pct(metrics["total_return"]))
+    if benchmark_metrics:
+        gap = (metrics["total_return"] - benchmark_metrics["total_return"]) * 100
+        c.metric(f"vs {BENCHMARK_TICKER}", f"{gap:+.2f} pp", help="Total return difference in percentage points.")
     else:
-        z_vals = monthly_pivot.values
-        max_abs = float(np.nanmax(np.abs(z_vals))) if np.any(np.isfinite(z_vals)) else 0.1
-        bound = max(max_abs, 0.05)
+        c.metric("Sharpe ratio", fmt_ratio(metrics["sharpe"]))
+    d.metric("Max drawdown", fmt_pct(metrics["max_drawdown"]))
 
-        text_vals = np.where(
-            np.isfinite(z_vals),
-            np.char.add(np.round(z_vals * 100, 1).astype(str), "%"),
-            "",
-        )
+plot, allocation = st.columns([2.2, 1], gap="medium")
+with plot:
+    st.subheader("Portfolio performance")
+    view = st.segmented_control("Measure", ["Value", "Return"], default="Value",
+                                key="sim_view", label_visibility="collapsed")
+    paths = {"Portfolio": path}
+    if market is not None:
+        paths[BENCHMARK_TICKER] = market
+    elif compare:
+        st.caption(f"{BENCHMARK_TICKER} unavailable for one or more portfolio dates.")
+    if view == "Return":
+        paths = {k: v / capital - 1 for k, v in paths.items()}
+    st.plotly_chart(series_chart(paths, percent=view == "Return"), width="stretch", theme=None)
+    st.caption(f"{path.index[0]:%d %b %Y} – {path.index[-1]:%d %b %Y} · "
+               f"{len(returns):,} return observations · Adjusted closes, no trading costs or taxes")
+with allocation, st.container(key="allocation", gap="small"):
+    st.subheader("Target weights")
+    st.caption(f"{len(weights)} holdings · {frequency}")
+    value_rows(weights.sort_values(ascending=False), weights=True)
+    if not np.isclose(inputs.sum(), 100):
+        st.caption(f"Scaled from {inputs.sum():.2f}% to 100%.")
+    st.caption(f"Sharpe {fmt_ratio(metrics['sharpe'])} · Volatility {fmt_pct(metrics['volatility'], 1, sign=False)}")
 
-        fig_monthly = go.Figure(
-            data=go.Heatmap(
-                z=z_vals,
-                x=monthly_pivot.columns.tolist(),
-                y=[str(yr) for yr in monthly_pivot.index.tolist()],
-                colorscale="RdYlGn",
-                zmin=-bound,
-                zmax=bound,
-                text=text_vals,
-                texttemplate="%{text}",
-                textfont_size=10,
-                colorbar=dict(title="Return", tickformat=".0%"),
-                hovertemplate="Year: %{y}<br>Month: %{x}<br>Return: %{z:.2%}<extra></extra>",
-                hoverongaps=False,
-            )
-        )
-        fig_monthly.update_layout(
-            title=dict(text="Calendar Month Returns", font=dict(size=14)),
-            **CHART,
-            margin=dict(l=40, r=40, t=60, b=40),
-            xaxis=dict(title="Month"),
-            yaxis=dict(title="Year", autorange="reversed"),
-            height=380,
-        )
-        st.plotly_chart(fig_monthly, theme=None, width="stretch")
-
-# ── Row 4: Full Metrics Table Expander ───────────────────────────────────────
-with st.expander("Full metrics table"):
-    metrics_rows = [
-        {"Metric": "Total return", "Value": fmt_pct(metrics["total_return"])},
-        {"Metric": "Annualised return", "Value": fmt_pct(metrics["annualised_return"])},
-        {"Metric": "Sharpe ratio", "Value": fmt_ratio(metrics["sharpe"])},
-        {"Metric": "Sortino ratio", "Value": fmt_ratio(metrics["sortino"])},
-        {"Metric": "Max drawdown", "Value": fmt_pct(metrics["max_drawdown"])},
-        {"Metric": "Calmar ratio", "Value": fmt_ratio(metrics["calmar"])},
-        {"Metric": "Volatility", "Value": fmt_pct(metrics["volatility"], sign=False)},
-    ]
-    metrics_df = pd.DataFrame(metrics_rows)
-    st.dataframe(metrics_df, width="stretch", hide_index=True)
+with st.expander("All performance and risk metrics"):
+    metric_table(metrics, benchmark_metrics)
+st.divider()
+st.subheader("Drawdown")
+st.caption("Percentage below the highest portfolio value reached so far.")
+drawdown = path / path.cummax() - 1
+st.plotly_chart(series_chart({"Drawdown": drawdown}, percent=True, height=240, drawdown=True),
+                width="stretch", theme=None)
+st.subheader("Monthly returns")
+monthly = build_monthly_returns_matrix(path)
+st.caption("The first and last months use only the dates included in the simulation.")
+st.plotly_chart(matrix_chart(monthly, max(.05, np.nanmax(np.abs(monthly.values)))),
+                key="monthly_grid", theme=None, width="stretch")

@@ -10,11 +10,11 @@ The dashboard is designed for quantitative analysts, retail and institutional in
 
 - **Market Overview** (`pages/1_overview.py`): Opens with a return comparison against SPY. Select a ticker to compare it with SPY or open an illustrated announcement to start an event study. Price, volume, fundamentals and VIX regimes appear below the comparison.
 - **Events** (`pages/events.py`) shows the full announcement timeline for the chosen dates. Use **View all events** from the overview or **Discover → Events**. Search by name, combine categories or jump to a year. Select a row to study that event and choose **Back to events** to return to the filtered list.
-- **Event Study** (`pages/2_event_study.py`): Computes market-model Cumulative Abnormal Returns (CAR) and average CAR (CAAR) with 95% confidence bands around selected AI events alongside realized volatility context.
-- **Derivatives Surface** (`pages/3_derivatives.py`): Visualizes 3D implied volatility surfaces, front-month volatility smiles, volatility spreads (IV minus 21-day realized volatility), and put-call ratios by expiry.
-- **Sector Heatmap** (`pages/4_sector_heatmap.py`): Presents return correlation matrices, cross-period sector return heatmaps, top/bottom performers, rolling beta charts against SPY/QQQ, and event-driven beta shifts.
-- **Sentiment Overlay** (`pages/5_sentiment.py`): Overlays daily VADER news sentiment against stock prices with NLP-detected event markers, lag-correlation analysis across `-5` to `+5` days, and a scored headline browser.
-- **Portfolio Simulator** (`pages/6_simulator.py`): Backtests custom-weighted AI baskets with daily, weekly, monthly, or buy-and-hold rebalancing, SPY benchmarking, drawdown curves, monthly return heatmaps, and seven risk-adjusted metrics.
+- **Event Study** (`pages/2_event_study.py`) compares a stock's cumulative abnormal return (CAR) with the basket average (CAAR). Open one announcement, select a ticker under **By stock**, and choose **±5 days**, **±10 days** or **Custom**. Use **Back to basket** to clear the comparison. Selecting multiple announcements shows the pooled study and per-event results.
+- **Derivatives** (`pages/3_derivatives.py`) lets you explore the implied volatility surface, select an expiry to inspect its smile and option chain, and compare current at-the-money IV with realized volatility. The expiry list shows each smile and its ATM IV side by side.
+- **Sector Heatmap** (`pages/4_sector_heatmap.py`) pairs the correlation matrix with ranked returns for the same window. Compare trailing returns across baskets, plot rolling beta against SPY or QQQ and inspect changes around recent events.
+- **Sentiment** (`pages/5_sentiment.py`) pairs a price and daily sentiment chart with searchable, scored headlines. Switch between news coverage and the full date range, inspect AI event markers and compare correlations across lags.
+- **Portfolio Simulator** (`pages/6_simulator.py`) compares a custom portfolio with SPY in dollars or cumulative returns. Choose daily, weekly or monthly rebalancing or buy and hold. Inspect target weights, drawdown, monthly returns and seven performance and risk metrics.
 
 ## Setup
 
@@ -63,7 +63,10 @@ ai_impact_on_markets/
 │   ├── car_chart.py
 │   ├── heatmap.py
 │   ├── layout.py
+│   ├── news.py
 │   ├── overview.py
+│   ├── research.py
+│   ├── study.py
 │   ├── theme.py
 │   └── iv_surface.py
 ├── data/
@@ -76,6 +79,7 @@ ai_impact_on_markets/
 │   ├── __init__.py
 │   ├── beta.py
 │   ├── overview.py
+│   ├── portfolio.py
 │   ├── returns.py
 │   ├── sentiment.py
 │   └── volatility.py
@@ -89,6 +93,7 @@ ai_impact_on_markets/
 │   └── 6_simulator.py
 ├── tests/
 │   ├── smoke_test_project_configuration.py
+│   ├── test_event_study.py
 │   ├── test_overview.py
 │   └── test_integration.py
 ├── utils/
@@ -104,13 +109,17 @@ ai_impact_on_markets/
 
 ## Methodology notes
 
+**Event alignment.** Day zero is the first SPY session on or after the announcement, within four calendar days. Each comparison uses the same SPY trading dates for all stocks. A stock with missing returns inside the window is excluded for that event. Each complete stock–event pair has equal weight, including the highlighted stock. The confidence band describes the mean and requires at least two observations.
+
 **Overview returns.** Each selected stock starts with equal weight on the first common trading day. The chart tracks the average cumulative return from adjusted closing prices without rebalancing. SPY uses the same dates when available. The page shows the actual comparison period and identifies excluded tickers.
 
 **Market model event study:** For each ticker and AI event date, daily log returns are regressed against the market benchmark (SPY) over a trailing estimation window (`-120` to `-20` trading days by default) using ordinary least squares (OLS) to obtain intercept (alpha) and slope (beta) estimates. Abnormal returns (AR) inside the selected event window (5 to 20 trading days on either side) are computed as actual returns minus predicted market-model returns, then summed cumulatively to yield Cumulative Abnormal Returns (CAR). Across multiple events or tickers, cross-sectional average CAR (CAAR) is plotted with 95% confidence intervals derived from the cross-sectional standard error.
 
-**Implied volatility surface:** Option chains are fetched across multiple upcoming expiries and pivoted into a strike-by-expiry implied volatility matrix. When rendering the 3D surface, expiry column labels are supported as either integer days-to-expiry or calendar date strings (converted to DTE relative to the current date), and NaN-safe averages draw a horizontal reference plane at the mean implied volatility. Front-month implied volatility is compared against annualized 21-day realized log-return volatility to estimate the volatility spread and highlight potential options over- or under-pricing.
+**Implied volatility surface.** Each strike shows the mean of available call and put IV for that expiry. The surface interpolates between strikes for display. The mean plane and the smile use observed quotes. ATM IV comes from the quoted strike nearest the latest close. The spread subtracts annualized 21-day realized log-return volatility from current ATM IV and is expressed in percentage points. The date filter applies to realized volatility history. The dashed reference line represents a single current ATM quote for the selected expiry. Put–call ratios use contract volume, with open interest as a labeled fallback when volume is unavailable.
 
-**VADER sentiment:** News headlines and descriptions are scored with VADER (`SentimentIntensityAnalyzer`), producing positive, negative, neutral, and compound polarity scores in `[-1, 1]`. Scores are aggregated to daily mean sentiment and compared against daily stock log returns using Pearson correlation across integer lags from `-5` to `+5` days (where positive lag means sentiment leads price). High-magnitude sentiment days coinciding with AI keywords in article titles are flagged as NLP-detected event dates and optionally overlaid on the dual-axis price-and-sentiment chart.
+**VADER sentiment.** The news query selects articles independently of the comparison stock. VADER scores the headline and description together. The chart shows the daily mean compound score and optionally flags strong scores on articles with AI keywords. Pearson correlations use daily log returns and lags from −5 to +5 matched sessions. Positive lags compare sentiment with later returns. Each lag requires at least 10 pairs.
+
+**Portfolio simulation.** Positive weights are scaled to 100%. The portfolio starts at the first shared adjusted close and uses only dates with prices for every funded holding. SPY uses the same capital and dates when available. Weekly and monthly rebalancing resets holdings before the first return of each new period. Drawdown includes the initial investment and the monthly matrix includes partial months. The model excludes taxes and trading costs.
 
 ## Data sources
 

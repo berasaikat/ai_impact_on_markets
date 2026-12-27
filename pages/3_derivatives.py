@@ -1,295 +1,172 @@
-# pages/3_derivatives.py
-"""
-Derivatives Surface page: Implied volatility surface, volatility smile,
-volatility spread, and put-call ratios.
-"""
-
-import logging
-import traceback
-from datetime import timedelta
+"""Explore current option expiries and compare IV with realised volatility."""
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
-import yfinance as yf
 
-from components.iv_surface import iv_smile, iv_surface_3d
-from components.theme import CHART, RULE
+from components.iv_surface import atm_quote, iv_smile, iv_surface_3d, ratio_chart, realised_chart
+from components.overview import sparkline
+from components.theme import PINE
 from config import REALIZED_VOL_WINDOW
-from data import (
-    build_iv_matrix,
-    fetch_all_expiries,
-    fetch_ohlcv,
-    fetch_options_chain,
-    fetch_vix,
-    get_put_call_ratio,
-    get_ai_basket,
-)
-from features.volatility import realized_vol, vol_spread
-from utils.formatting import fmt_pct, fmt_ratio
+from data import fetch_all_expiries, fetch_ohlcv, fetch_options_chain, get_ai_basket
+from data.options_loader import iv_matrix_from_chains, put_call_stats
+from features.returns import log_returns
+from features.volatility import realized_vol
+from utils.formatting import fmt_dollar, fmt_pct, fmt_ratio
 
 
-# ── Read global session state ────────────────────────────────────────────────
-start = st.session_state.get("start_date", pd.Timestamp("2022-01-01").date())
-end = st.session_state.get("end_date", pd.Timestamp.today().date())
-basket = st.session_state.get("basket", "AI Pure-Play")
+def select_expiry(value):
+    st.session_state.option_expiry = value
 
-# ── Page-local sidebar controls ──────────────────────────────────────────────
-ticker_options = list(dict.fromkeys(get_ai_basket(basket)))
-selected_ticker = st.sidebar.selectbox("Ticker", options=ticker_options, index=0)
 
-view_mode = st.sidebar.radio("View", ["3D Surface", "IV Smile", "Both"])
-max_expiries = st.sidebar.slider("Max expiries", min_value=3, max_value=10, value=6)
-show_vol_spread = st.sidebar.checkbox("Show volatility spread and put-call ratio", value=True)
+def format_expiry(value):
+    return date.fromisoformat(value).strftime("%d %b %Y")
 
-# ── Data fetching with caching ───────────────────────────────────────────────
-@st.cache_data(ttl=1800)
-def get_expiries(ticker):
-    return fetch_all_expiries(ticker)
 
-@st.cache_data(ttl=1800)
-def get_options_chain(ticker, expiry):
-    return fetch_options_chain(ticker, expiry)
+def options_history(symbol, start, end):
+    """Keep the current reference independent of the requested history dates."""
+    today = date.today()
+    # Allow enough warm-up for the rolling volatility at the start of the range.
+    since = min(start, today) - timedelta(days=REALIZED_VOL_WINDOW * 3)
+    frame = fetch_ohlcv([symbol], since, today + timedelta(days=1)).get(symbol)
+    if frame is None or "Close" not in frame or frame.Close.dropna().empty:
+        return np.nan, None, np.nan, pd.Series(dtype=float)
+    close = frame.Close.dropna().sort_index()
+    vol = realized_vol(log_returns(close.to_frame()), window=REALIZED_VOL_WINDOW).iloc[:, 0]
+    latest_vol = vol.get(close.index[-1], np.nan)
+    return float(close.iloc[-1]), close.index[-1], latest_vol, vol.loc[str(start):str(end)]
 
-@st.cache_data(ttl=1800)
-def get_iv_matrix(ticker, max_exp):
-    return build_iv_matrix(ticker, max_expiries=max_exp)
 
-@st.cache_data(ttl=1800)
-def get_price_data(ticker, start_date, end_date):
-    return fetch_ohlcv([ticker], start_date, end_date).get(ticker, pd.DataFrame())
+def expiry_list(dates, selected, matrix, quotes):
+    with st.container(key="expiry_list", gap="small"):
+        st.subheader("By expiry")
+        st.html('<div class="expiry-labels"><span>Expiry date</span><span>Smile</span><span>ATM IV</span></div>')
+        for value in dates:
+            label, trend, number = st.columns([1.6, 1, 1], vertical_alignment="center", gap="small")
+            label.button(format_expiry(value), key=f"choose_{value}",
+                         type="primary" if value == selected else "tertiary",
+                         on_click=select_expiry, args=(value,))
+            if value in matrix:
+                series = matrix[value].dropna()
+                if len(series) > 1:
+                    trend.html(sparkline(series, PINE))
+            number.html(f'<div class="strata-value">{fmt_pct(quotes[value][1], 1, sign=False)}</div>')
 
-@st.cache_data(ttl=3600)
-def get_vix_series(start_date, end_date):
-    vix_df = fetch_vix(start_date, end_date)
-    if vix_df is not None and not vix_df.empty:
-        return vix_df["VIX"]
-    return pd.Series(dtype=float)
 
-@st.cache_data(ttl=1800)
-def get_historical_atm_iv(ticker, max_days=60):
-    """
-    Build approximate ATM IV time series using current options chain.
-    Limitation: uses current chain for all historical dates.
-    """
-    # Fetch historical prices
-    price_df = fetch_ohlcv([ticker], pd.Timestamp.today() - timedelta(days=max_days+30), pd.Timestamp.today())
-    if ticker not in price_df or price_df[ticker].empty:
-        return pd.Series(dtype=float)
-    prices = price_df[ticker][["Close"]].dropna()
-    if len(prices) < 10:
-        return pd.Series(dtype=float)
-    # Get current front-month expiry
-    expiries = fetch_all_expiries(ticker)
-    if not expiries:
-        return pd.Series(dtype=float)
-    front_month = expiries[0]
-    calls, puts = fetch_options_chain(ticker, front_month)
-    if calls.empty and puts.empty:
-        return pd.Series(dtype=float)
-    # Combine calls and puts, keep strikes and IV
-    combined = pd.concat([calls[["strike", "impliedVolatility"]], puts[["strike", "impliedVolatility"]]])
-    combined = combined.dropna().groupby("strike").mean()  # average if both exist
-    atm_iv_series = []
-    for date, close in prices["Close"].items():
-        # Find strike closest to close price
-        if combined.empty:
-            iv = np.nan
+state = st.session_state
+today = date.today()
+start = state.get("start_date", date(2022, 1, 1))
+end = state.get("end_date", today)
+symbols = list(dict.fromkeys(get_ai_basket(state.get("basket", "AI Pure-Play"))))
+previous = state.get("derivatives_ticker", state.get("last_stock"))
+if state.get("option_ticker") not in symbols:
+    state.option_ticker = previous if previous in symbols else symbols[0]
+
+with st.sidebar:
+    st.caption("DERIVATIVES")
+    limit = st.slider("Expiries on surface", 3, 10, value=6, key="option_limit")
+    show_context = st.checkbox("Show volatility and put–call charts", value=True)
+
+symbol_col, expiry_col, strikes_col = st.columns([1, 1.4, 1.3])
+ticker = symbol_col.selectbox("Underlying", symbols, key="option_ticker")
+state.derivatives_ticker = ticker
+expiries = fetch_all_expiries(ticker)
+if not expiries:
+    st.info(f"No option expiries available for {ticker}. Choose another stock or refresh the data.")
+    st.stop()
+
+if state.get("option_expiry") not in expiries:
+    saved = state.get("derivatives_expiry")
+    state.option_expiry = saved if saved in expiries else expiries[0]
+expiry = expiry_col.selectbox("Selected expiry", expiries, key="option_expiry", format_func=format_expiry)
+state.derivatives_expiry = expiry
+width = strikes_col.selectbox("Strikes around spot", [10, 20, 40, 60], index=1,
+                              format_func=lambda value: f"±{value}%", key="strike_width")
+
+# A distant selection replaces the last nearby expiry, keeping the chart bounded.
+dates = expiries[:limit]
+if expiry not in dates:
+    dates[-1] = expiry
+with st.spinner(f"Loading {ticker} options…"):
+    spot, as_of, rv, history = options_history(ticker, start, end)
+    chains = {value: fetch_options_chain(ticker, value) for value in dates}
+    raw = iv_matrix_from_chains(chains, spot)
+    ratios = {value: put_call_stats(*pair) for value, pair in chains.items()}
+    quotes = {value: atm_quote(raw, value, spot) for value in dates}
+
+matrix = raw
+if np.isfinite(spot):
+    matrix = raw.loc[np.abs(raw.index - spot) <= spot * width / 100]
+matrix = matrix.dropna(axis=1, how="all").dropna(how="all")
+strike, iv = quotes[expiry]
+ratio, basis = ratios[expiry]
+spread = (iv - rv) * 100
+
+with st.container(key="option_summary"):
+    a, b, c, d, e = st.columns(5)
+    a.metric(f"{ticker} close", fmt_dollar(spot))
+    b.metric("ATM IV", fmt_pct(iv, 1, sign=False), help="Mean implied volatility at the strike nearest the latest close.")
+    c.metric(f"{REALIZED_VOL_WINDOW}d realised", fmt_pct(rv, 1, sign=False), help="Annualised volatility of daily log returns.")
+    d.metric("IV − realised", f"{spread:+.1f} pp" if np.isfinite(spread) else "—",
+             help="Difference in percentage points.")
+    e.metric("Put–call ratio", fmt_ratio(ratio), help=f"Put activity divided by call activity. Basis · {basis}.")
+
+if as_of is not None:
+    st.caption(f"Latest close · {as_of:%d %b %Y}  /  ATM strike · {fmt_dollar(strike)}  /  "
+               f"Put–call basis · {basis.lower()}")
+else:
+    st.caption("No recent close available. Showing all quoted strikes without an ATM reference.")
+
+chart, terms = st.columns([2, 1], gap="medium")
+with terms:
+    expiry_list(dates, expiry, matrix, quotes)
+
+with chart:
+    st.subheader("Implied volatility")
+    mode = st.segmented_control("Chart view", ["Surface", "Smile", "Both"], default="Surface",
+                                label_visibility="collapsed", key="option_view") or "Surface"
+    can_surface = len(matrix.index) >= 2 and (matrix.count() >= 2).sum() >= 2
+    if mode in ("Surface", "Both"):
+        if can_surface:
+            fig = iv_surface_3d(matrix, ticker, selected=expiry)
+            st.plotly_chart(fig, theme=None, width="stretch", config={"displaylogo": False})
+            st.caption("The dark line marks the selected expiry. The plane shows mean IV. "
+                       "Gaps between strikes are interpolated for display.")
         else:
-            idx = np.abs(combined.index - close).argmin()
-            iv = combined.iloc[idx]["impliedVolatility"]
-        atm_iv_series.append({"date": date, "atm_iv": iv})
-    result = pd.DataFrame(atm_iv_series).set_index("date")["atm_iv"]
-    return result
+            st.info("The surface needs at least two expiries with multiple strikes. Try a wider strike range.")
+    if mode in ("Smile", "Both") or not can_surface:
+        st.caption(f"Volatility smile · {format_expiry(expiry)}")
+        if expiry in matrix:
+            st.plotly_chart(iv_smile(matrix, expiry, ticker, spot=spot), theme=None, width="stretch")
+        else:
+            st.info("No quotes in this strike range for the selected expiry. Try another expiry or widen the range.")
+    elif expiry not in matrix:
+        st.info("The selected expiry has no strikes in this range. Only other expiries are shown.")
 
-@st.cache_data(ttl=1800)
-def get_put_call_ratio_by_expiry(ticker, expiries):
-    """Return dict expiry -> put-call ratio (volume) for multiple expiries."""
-    ratios = {}
-    for exp in expiries[:10]:  # limit
-        try:
-            ratio = get_put_call_ratio(ticker, exp)
-            if not np.isnan(ratio):
-                ratios[exp] = ratio
-        except Exception:
-            continue
-    return ratios
+if show_context:
+    st.divider()
+    left, right = st.columns(2, gap="medium")
+    with left:
+        st.subheader("Realised volatility")
+        st.caption("The date range controls realised history. The dashed line is the current expiry’s ATM IV.")
+        if history.empty:
+            st.info("Insufficient price history for the selected dates.")
+        else:
+            st.plotly_chart(realised_chart(history, iv), theme=None, width="stretch")
+    with right:
+        st.subheader("Put–call ratio by expiry")
+        st.caption("Dark green marks the selected expiry. The dotted line marks equal put and call activity.")
+        if any(np.isfinite(v) for v, _ in ratios.values()):
+            st.plotly_chart(ratio_chart(ratios, expiry), theme=None, width="stretch")
+        else:
+            st.info("No put–call ratios available.")
 
-# ── Main data loading ────────────────────────────────────────────────────────
-with st.spinner("Loading derivatives data..."):
-    # Expiries and IV matrix
-    expiries = get_expiries(selected_ticker)
-    if not expiries:
-        st.error(f"No option expiries found for {selected_ticker}")
-        st.stop()
-    front_month = expiries[0]
-    iv_matrix = get_iv_matrix(selected_ticker, max_expiries)
-    # Options chain for front-month
-    calls_df, puts_df = get_options_chain(selected_ticker, front_month)
-    # ATM IV from front-month chain
-    if not calls_df.empty or not puts_df.empty:
-        # Combine calls and puts to find ATM strike
-        combined = pd.concat([calls_df[["strike", "impliedVolatility"]],
-                              puts_df[["strike", "impliedVolatility"]]])
-        combined = combined.dropna().groupby("strike").mean()
-        # Current spot price
-        # ticker_obj = yf.Ticker(selected_ticker)
-        # spot = ticker_obj.history(period="1d")["Close"].iloc[-1]
-        # idx = (combined.index - spot).abs().argmin()
-        # atm_iv = combined.iloc[idx]["impliedVolatility"]
-        # atm_iv_pct = atm_iv
-        # Current spot price
-        ticker_obj = yf.Ticker(selected_ticker)
-        spot = ticker_obj.history(period="1d")["Close"].iloc[-1]
-        # Find strike closest to spot price
-        strike_diff = np.abs(combined.index - spot)
-        idx = strike_diff.argmin()
-        atm_iv = combined.iloc[idx]["impliedVolatility"]
-        atm_iv_pct = atm_iv
-    else:
-        atm_iv_pct = np.nan
-    # Put-call ratio for front-month
-    pcr = get_put_call_ratio(selected_ticker, front_month)
-    # Realized volatility (21-day)
-    price_df = get_price_data(selected_ticker, start, end + timedelta(days=1))
-    if not price_df.empty:
-        returns = np.log(price_df["Close"] / price_df["Close"].shift(1)).dropna()
-        realized = realized_vol(returns.to_frame(name=selected_ticker), window=REALIZED_VOL_WINDOW, annualize=True)
-        realized_latest = realized.iloc[-1, 0] if not realized.empty else np.nan
-    else:
-        realized_latest = np.nan
-    # Vol spread
-    vol_spread_val = atm_iv_pct - realized_latest if not np.isnan(atm_iv_pct) and not np.isnan(realized_latest) else np.nan
-
-    # Historical ATM IV series (approximate)
-    atm_iv_series = get_historical_atm_iv(selected_ticker, max_days=60)
-    # Realized vol series for same period
-    if not price_df.empty and len(price_df) > REALIZED_VOL_WINDOW:
-        rv_series = realized_vol(returns.to_frame(name=selected_ticker), window=REALIZED_VOL_WINDOW, annualize=True)
-        rv_series = rv_series.iloc[:, 0]  # Series
-    else:
-        rv_series = pd.Series(dtype=float)
-    # Put-call ratio by expiry (for bar chart)
-    pcr_by_expiry = get_put_call_ratio_by_expiry(selected_ticker, expiries)
-
-# ── Layout ────────────────────────────────────────────────────────────────────
-st.subheader(selected_ticker)
-
-# Row 1: Metric cards
-col1, col2, col3, col4 = st.columns(4)
-with col1:
-    st.metric("ATM IV (Front-month)", fmt_pct(atm_iv_pct) if not np.isnan(atm_iv_pct) else "---")
-with col2:
-    st.metric("Put-Call Ratio (Vol)", f"{pcr:.2f}" if not np.isnan(pcr) else "---")
-with col3:
-    st.metric(f"21d Realized Vol", fmt_pct(realized_latest) if not np.isnan(realized_latest) else "---")
-with col4:
-    if not np.isnan(vol_spread_val):
-        color = "red" if vol_spread_val > 0.05 else "green" if vol_spread_val < -0.05 else "gray"
-        st.metric("Vol Spread (IV - RVol)", fmt_pct(vol_spread_val), delta_color="off")
-        # Custom HTML color via markdown? Streamlit doesn't support color directly, but we can use st.markdown with custom CSS.
-        # Alternatively just show the value.
-        # We'll add a small note:
-        if vol_spread_val > 0.05:
-            st.caption("⚠️ Options overpriced")
-        elif vol_spread_val < -0.05:
-            st.caption("✅ Options underpriced")
-    else:
-        st.metric("Vol Spread (IV - RVol)", "---")
-
-# Row 2: IV Surface / Smile based on view mode
-if view_mode in ["3D Surface", "Both"]:
-    st.subheader("Implied Volatility Surface")
-    if iv_matrix is not None and not iv_matrix.empty:
-        try:
-            fig_surface = iv_surface_3d(iv_matrix, ticker=selected_ticker)
-            st.plotly_chart(fig_surface, theme=None, width="stretch")
-        except Exception as e:
-            st.error("Failed to render 3D surface")
-            logging.error(traceback.format_exc())
-    else:
-        st.info("IV matrix not available for this ticker/expiries.")
-
-if view_mode in ["IV Smile", "Both"]:
-    st.subheader(f"Volatility Smile – {front_month}")
-    if iv_matrix is not None and front_month in iv_matrix.columns:
-        try:
-            fig_smile = iv_smile(iv_matrix, expiry=front_month, ticker=selected_ticker)
-            st.plotly_chart(fig_smile, theme=None, width="stretch")
-        except Exception as e:
-            st.error("Failed to render IV smile")
-            logging.error(traceback.format_exc())
-    else:
-        st.info(f"No data for expiry {front_month}")
-
-# Row 3: Vol spread and put-call ratio time series (if toggled)
-if show_vol_spread:
-    st.subheader("Volatility Spread & Put-Call Ratio")
-    col_left, col_right = st.columns(2)
-    with col_left:
-        # Combine ATM IV series and realized vol series
-        if not atm_iv_series.empty and not rv_series.empty:
-            # Align indices
-            combined_vol = pd.DataFrame({"ATM IV": atm_iv_series, "Realized Vol": rv_series}).dropna()
-            if not combined_vol.empty:
-                fig_vol = go.Figure()
-                fig_vol.add_trace(go.Scatter(x=combined_vol.index, y=combined_vol["ATM IV"], mode="lines",
-                                             name="ATM IV (front-month)", line=dict(color="#4B9CD3")))
-                fig_vol.add_trace(go.Scatter(x=combined_vol.index, y=combined_vol["Realized Vol"], mode="lines",
-                                             name="Realized Vol (21d)", line=dict(color="#F5A623")))
-                fig_vol.update_layout(
-                    title="ATM IV vs Realized Volatility (last 60 days)",
-                    **CHART,
-                    margin=dict(l=40, r=40, t=60, b=40),
-                    yaxis_tickformat=".1%",
-                    xaxis_title="Date",
-                    yaxis_title="Volatility (Annualized)",
-                )
-                fig_vol.update_xaxes(showgrid=True, gridcolor=RULE)
-                fig_vol.update_yaxes(showgrid=True, gridcolor=RULE)
-                st.plotly_chart(fig_vol, theme=None, width="stretch")
+with st.expander(f"Option chain · {ticker} · {format_expiry(expiry)}", on_change="rerun") as panel:
+    if panel.open:
+        for side, frame in zip(("Calls", "Puts"), chains[expiry]):
+            st.subheader(side)
+            if frame.empty:
+                st.info(f"No {side.lower()} available for this expiry.")
             else:
-                st.info("Insufficient overlapping data for volatility time series.")
-        else:
-            st.info("Historical ATM IV or realized vol series not available (requires at least 21 trading days).")
-    with col_right:
-        # Put-call ratio bar chart by expiry
-        if pcr_by_expiry:
-            # Convert expiry strings to something readable (keep first 10)
-            exp_list = list(pcr_by_expiry.keys())[:10]
-            ratios = [pcr_by_expiry[e] for e in exp_list]
-            # Truncate expiry labels to YYYY-MM-DD
-            exp_labels = [e[:10] if len(e) > 10 else e for e in exp_list]
-            fig_pcr = go.Figure(data=[
-                go.Bar(x=exp_labels, y=ratios, marker_color="#7ED321")
-            ])
-            fig_pcr.update_layout(
-                title="Put-Call Ratio by Expiry (Volume)",
-                **CHART,
-                margin=dict(l=40, r=40, t=60, b=80),
-                xaxis_title="Expiry Date",
-                yaxis_title="Put-Call Ratio",
-                xaxis_tickangle=45,
-            )
-            fig_pcr.update_xaxes(showgrid=True, gridcolor=RULE)
-            fig_pcr.update_yaxes(showgrid=True, gridcolor=RULE)
-            st.plotly_chart(fig_pcr, theme=None, width="stretch")
-        else:
-            st.info("Put-call ratios not available for this ticker.")
-
-    # Limitation note for ATM IV series
-    st.info("📌 Note: Historical ATM IV uses the *current* options chain for all dates (yfinance limitation). Real intraday snapshots are not available in free tier.")
-
-# Row 4: Raw options chain expander
-with st.expander("Raw options chain data – front-month expiry"):
-    if not calls_df.empty:
-        st.subheader("Call Options")
-        st.dataframe(calls_df, width="stretch")
-    else:
-        st.info("No call options data.")
-    if not puts_df.empty:
-        st.subheader("Put Options")
-        st.dataframe(puts_df, width="stretch")
-    else:
-        st.info("No put options data.")
+                st.dataframe(frame, hide_index=True, width="stretch")

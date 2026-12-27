@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+from components.theme import CHART, RULE
+
 # Default period list for sector return heatmap
 _DEFAULT_PERIODS = ["1W", "1M", "3M", "6M", "YTD", "1Y"]
 
@@ -64,10 +66,7 @@ def correlation_heatmap(
 
     fig.update_layout(
         title=dict(text=title, font=dict(size=15)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         width=layout_width,
         height=layout_height,
@@ -75,12 +74,12 @@ def correlation_heatmap(
             title="Ticker",
             tickangle=45,
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
         ),
         yaxis=dict(
             title="Ticker",
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
             scaleanchor="x" if n_tickers <= 15 else None,
         ),
     )
@@ -208,7 +207,7 @@ def sector_return_heatmap(
         fig.add_hline(
             y=boundary,
             line_dash="dash",
-            line_color="rgba(255,255,255,0.5)",
+            line_color="#898675",
             line_width=1.5,
             annotation_text="",
         )
@@ -216,21 +215,18 @@ def sector_return_heatmap(
     # Layout with global style
     fig.update_layout(
         title=dict(text="Sector Return Heatmap", font=dict(size=15)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         xaxis=dict(
             title="Period",
             tickangle=45,
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
         ),
         yaxis=dict(
             title="Ticker (grouped by sector)",
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
             autorange="reversed",  # so first sector is at top
         ),
         height=400 + 20 * len(tickers),  # dynamic height

@@ -21,39 +21,35 @@ def fetch_ohlcv(tickers: List[str], start: str, end: str, interval: str = '1d') 
     Download OHLCV data for a list of tickers using yf.download.
     Returns a dict mapping ticker -> DataFrame with title-cased columns and pd.DatetimeIndex.
     """
-    result = {}
-    for ticker in tickers:
-        try:
-            # Setting auto_adjust=True adjusts all OHLC automatically
-            df = yf.download(ticker, start=start, end=end, interval=interval, auto_adjust=True, progress=False)
-            
-            if df.empty:
-                logger.warning(f"No data fetched for {ticker}")
-                result[ticker] = pd.DataFrame()
-                continue
+    symbols = list(dict.fromkeys(tickers))
+    result = {ticker: pd.DataFrame() for ticker in symbols}
+    if not symbols:
+        return result
+    try:
+        # One batch lets yfinance download the basket and benchmark concurrently.
+        batch = yf.download(
+            symbols, start=start, end=end, interval=interval, auto_adjust=True,
+            progress=False, group_by="ticker", threads=min(6, len(symbols)),
+        )
+    except Exception as exc:
+        logger.warning("Could not download prices for %s: %s", symbols, exc)
+        return result
+    if batch is None or batch.empty:
+        return result
 
-            if isinstance(df.columns, pd.MultiIndex):
-                # Flatten MultiIndex: keep only the OHLCV field, drop ticker level
-                df.columns = df.columns.get_level_values(0)
-                
-            # Rename 'Adj Close' to 'Adj_Close' if it exists (though auto_adjust=True might drop it)
-            df = df.rename(columns={'Adj Close': 'Adj_Close'})
-            
-            # Ensure columns are title-cased
-            df.columns = [str(c).title().replace('Adj_close', 'Adj_Close') for c in df.columns]
-            
-            # Additional rename for specific naming match
-            df = df.rename(columns={'Adj_close': 'Adj_Close'})
-
-            if 'Close' not in df.columns or df['Close'].isna().all():
-                logger.warning(f"yfinance returned empty price data for {ticker}")
-                result[ticker] = pd.DataFrame()
+    for ticker in symbols:
+        if isinstance(batch.columns, pd.MultiIndex):
+            if ticker.upper() not in batch.columns.get_level_values(0):
                 continue
-                
-            result[ticker] = df
-        except Exception as e:
-            logger.warning(f"Exception while fetching OHLCV for {ticker}: {e}")
-            result[ticker] = pd.DataFrame()
+            frame = batch[ticker.upper()]
+        elif len(symbols) == 1:
+            frame = batch
+        else:
+            continue
+        # Batch downloads align the union of dates, including pre-listing rows.
+        frame = frame.dropna(how="all").rename(columns={"Adj Close": "Adj_Close"})
+        if "Close" in frame and frame["Close"].notna().any():
+            result[ticker] = frame
     return result
 
 @cached(ttl=86400)

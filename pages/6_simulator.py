@@ -13,36 +13,35 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from components.theme import CHART, RULE
 from config import (
-    AI_TICKERS,
     CACHE_TTL_SECONDS,
     DEFAULT_INITIAL_CAPITAL,
     DEFAULT_START_DATE,
 )
-from data.stock_loader import fetch_ohlcv, get_benchmark
+from data.stock_loader import get_ai_basket, fetch_ohlcv, get_benchmark
 from features.returns import log_returns
 from utils.formatting import fmt_dollar, fmt_pct, fmt_ratio
 
 logger = logging.getLogger(__name__)
 
-# ── Page config (must be first Streamlit call) ──────────────────────────────
-st.set_page_config(page_title="Portfolio Simulator", layout="wide")
 
 # ── Read global session state ────────────────────────────────────────────────
 start_date = st.session_state.get(
     "start_date", pd.Timestamp(DEFAULT_START_DATE).date()
 )
 end_date = st.session_state.get("end_date", pd.Timestamp.today().date())
-basket = st.session_state.get("basket", "AI Pure-Play")  # global state read
+basket = st.session_state.get("basket", "AI Pure-Play")
+ticker_options = list(dict.fromkeys(get_ai_basket(basket)))
 
 start_str = pd.Timestamp(start_date).strftime("%Y-%m-%d")
-end_str = pd.Timestamp(end_date).strftime("%Y-%m-%d")
+end_str = (pd.Timestamp(end_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
 
 # ── Page-local sidebar controls ──────────────────────────────────────────────
 selected_tickers: List[str] = st.sidebar.multiselect(
     "Tickers",
-    options=AI_TICKERS,
-    default=AI_TICKERS[:5],
+    options=ticker_options,
+    default=ticker_options[:5],
 )
 
 if len(selected_tickers) > 10:
@@ -52,7 +51,6 @@ if len(selected_tickers) > 10:
     )
 
 if not selected_tickers:
-    st.title("💼 Portfolio Simulator")
     st.info("Select at least one ticker in the sidebar to run the simulation.")
     st.stop()
 
@@ -274,7 +272,6 @@ def build_monthly_returns_matrix(nav: pd.Series) -> pd.DataFrame:
 
 
 # ── Main data loading & computation ──────────────────────────────────────────
-st.title("💼 Portfolio Simulator")
 
 if total_weight <= 0:
     st.warning("Total portfolio weight is 0. Increase a slider or click Normalise weights.")
@@ -367,7 +364,7 @@ fig_nav.add_trace(
         y=nav.values,
         mode="lines",
         name="AI Portfolio",
-        line=dict(color="#2ECC71", width=2.2),
+        line=dict(color="#345B48", width=2.2),
         hovertemplate="Date: %{x|%Y-%m-%d}<br>Portfolio NAV: $%{y:,.2f}<extra></extra>",
     )
 )
@@ -386,28 +383,25 @@ if compare_spy and not spy_nav.empty:
 
 fig_nav.update_layout(
     title=dict(text="Growth of Initial Capital", font=dict(size=15)),
-    template="plotly_dark",
-    paper_bgcolor="rgba(0,0,0,0)",
-    plot_bgcolor="rgba(0,0,0,0)",
-    font=dict(family="Arial", size=12, color="#E0E0E0"),
+    **CHART,
     margin=dict(l=40, r=40, t=60, b=40),
     hovermode="x unified",
     xaxis=dict(
         title="Date",
         showgrid=True,
-        gridcolor="rgba(255,255,255,0.07)",
+        gridcolor=RULE,
     ),
     yaxis=dict(
         title="Portfolio Value (USD)",
         tickprefix="$",
         tickformat=",.0f",
         showgrid=True,
-        gridcolor="rgba(255,255,255,0.07)",
+        gridcolor=RULE,
     ),
     legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     height=440,
 )
-st.plotly_chart(fig_nav, width="stretch")
+st.plotly_chart(fig_nav, theme=None, width="stretch")
 
 # ── Row 3: Drawdown Chart (left) + Monthly Returns Heatmap (right) ───────────
 st.markdown("---")
@@ -422,7 +416,7 @@ with col_left:
             y=drawdown_series.values,
             mode="lines",
             name="Drawdown",
-            line=dict(color="#E74C3C", width=1.5),
+            line=dict(color="#97482E", width=1.5),
             fill="tozeroy",
             fillcolor="rgba(231, 76, 60, 0.3)",
             hovertemplate="Date: %{x|%Y-%m-%d}<br>Drawdown: %{y:.2%}<extra></extra>",
@@ -430,25 +424,22 @@ with col_left:
     )
     fig_dd.update_layout(
         title=dict(text="Underwater Curve (Peak-to-Trough)", font=dict(size=14)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         xaxis=dict(
             title="Date",
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
         ),
         yaxis=dict(
             title="Drawdown",
             tickformat=".0%",
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
         ),
         height=380,
     )
-    st.plotly_chart(fig_dd, width="stretch")
+    st.plotly_chart(fig_dd, theme=None, width="stretch")
 
 with col_right:
     st.subheader("Monthly Returns Heatmap")
@@ -484,16 +475,13 @@ with col_right:
         )
         fig_monthly.update_layout(
             title=dict(text="Calendar Month Returns", font=dict(size=14)),
-            template="plotly_dark",
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(family="Arial", size=12, color="#E0E0E0"),
+            **CHART,
             margin=dict(l=40, r=40, t=60, b=40),
             xaxis=dict(title="Month"),
             yaxis=dict(title="Year", autorange="reversed"),
             height=380,
         )
-        st.plotly_chart(fig_monthly, width="stretch")
+        st.plotly_chart(fig_monthly, theme=None, width="stretch")
 
 # ── Row 4: Full Metrics Table Expander ───────────────────────────────────────
 with st.expander("Full metrics table"):

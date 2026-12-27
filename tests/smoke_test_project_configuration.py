@@ -233,7 +233,7 @@ class TestProjectConfiguration:
         
         # Check required packages are listed
         required_packages = [
-            'streamlit>=1.35.0',
+            'streamlit>=1.56.0',
             'plotly>=5.20.0',
             'yfinance>=0.2.40',
             'pandas>=2.2.0',
@@ -255,7 +255,7 @@ class TestProjectConfiguration:
         app_py = Path(PROJECT_ROOT) / 'app.py'
         assert app_py.exists(), "app.py not found"
         
-        content = app_py.read_text()
+        content = app_py.read_text(encoding="utf-8")
         
         # Check required imports
         assert 'import streamlit as st' in content or 'from streamlit' in content

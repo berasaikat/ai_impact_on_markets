@@ -6,6 +6,8 @@
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+
+from components.theme import CHART, RULE
 import yfinance as yf
 
 
@@ -36,9 +38,7 @@ def iv_surface_3d(
         fig.update_layout(
             title=f"{ticker} IV Surface - No Data",
             height=600,
-            template="plotly_dark",
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
+            **CHART,
         )
         return fig
 
@@ -94,10 +94,7 @@ def iv_surface_3d(
     title_text = f"{ticker} Implied Volatility Surface" if ticker else "Implied Volatility Surface"
     fig.update_layout(
         title=dict(text=title_text, font=dict(size=15)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         height=600,
         scene=dict(
@@ -106,9 +103,9 @@ def iv_surface_3d(
             zaxis_title="Implied Volatility",
             zaxis_tickformat=".0%",
             camera=camera,
-            xaxis=dict(showgrid=True, gridcolor="rgba(255,255,255,0.07)"),
-            yaxis=dict(showgrid=True, gridcolor="rgba(255,255,255,0.07)"),
-            zaxis=dict(showgrid=True, gridcolor="rgba(255,255,255,0.07)"),
+            xaxis=dict(showgrid=True, gridcolor=RULE),
+            yaxis=dict(showgrid=True, gridcolor=RULE),
+            zaxis=dict(showgrid=True, gridcolor=RULE),
         ),
     )
 
@@ -139,9 +136,7 @@ def iv_smile(iv_matrix_df: pd.DataFrame, expiry: str, ticker: str = "") -> go.Fi
         fig = go.Figure()
         fig.update_layout(
             title=f"IV Smile - No Data for {expiry}",
-            template="plotly_dark",
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
+            **CHART,
         )
         return fig
 
@@ -194,10 +189,7 @@ def iv_smile(iv_matrix_df: pd.DataFrame, expiry: str, ticker: str = "") -> go.Fi
     title_text = f"{ticker} Volatility Smile - {expiry}" if ticker else f"Volatility Smile - {expiry}"
     fig.update_layout(
         title=dict(text=title_text, font=dict(size=15)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         xaxis_title="Strike Price",
         yaxis_title="Implied Volatility",
@@ -205,7 +197,7 @@ def iv_smile(iv_matrix_df: pd.DataFrame, expiry: str, ticker: str = "") -> go.Fi
         hovermode="x unified",
     )
 
-    fig.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)", zeroline=False)
-    fig.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)", zeroline=False)
+    fig.update_xaxes(showgrid=True, gridcolor=RULE, zeroline=False)
+    fig.update_yaxes(showgrid=True, gridcolor=RULE, zeroline=False)
 
     return fig

@@ -123,9 +123,8 @@ tmp/
 # Streamlit & Logging
 # ============================================================================
 
-# Streamlit configuration (if contains secrets)
+# Share the app theme. Keep credentials local.
 .streamlit/secrets.toml
-.streamlit/config.toml
 
 # Streamlit cache
 .streamlit/cache/
@@ -239,6 +238,9 @@ profile/
 # Project-Specific
 # ============================================================================
 
+# Local design plans, mockups and working files
+/work/
+
 # Backup files
 *.bak
 *.backup
@@ -265,6 +267,12 @@ exports/charts/
 *.jpg
 *.jpeg
 *.svg
+
+# Keep dashboard artwork and pictures under assets
+!/assets/**/*.png
+!/assets/**/*.jpg
+!/assets/**/*.jpeg
+!/assets/**/*.svg
 
 # Custom user data
 user_data/

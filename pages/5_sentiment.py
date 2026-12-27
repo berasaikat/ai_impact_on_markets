@@ -14,9 +14,9 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from components.theme import CHART, RULE
 from config import (
     AI_KEYWORDS,
-    AI_TICKERS,
     CACHE_TTL_SECONDS,
     DEFAULT_START_DATE,
     NEWS_API_KEY,
@@ -24,7 +24,7 @@ from config import (
     SENTIMENT_THRESHOLD,
 )
 from data.news_loader import fetch_headlines
-from data.stock_loader import fetch_ohlcv
+from data.stock_loader import get_ai_basket, fetch_ohlcv
 from features.sentiment import (
     daily_sentiment,
     detect_ai_events_nlp,
@@ -35,15 +35,14 @@ from utils.formatting import fmt_dollar, fmt_ratio
 
 logger = logging.getLogger(__name__)
 
-# ── Page config (must be first Streamlit call) ──────────────────────────────
-st.set_page_config(page_title="Sentiment Overlay", layout="wide")
 
 # ── Read global session state ────────────────────────────────────────────────
 start_date = st.session_state.get(
     "start_date", pd.Timestamp(DEFAULT_START_DATE).date()
 )
 end_date = st.session_state.get("end_date", pd.Timestamp.today().date())
-basket = st.session_state.get("basket", "AI Pure-Play")  # global state read
+basket = st.session_state.get("basket", "AI Pure-Play")
+ticker_options = list(dict.fromkeys(get_ai_basket(basket)))
 
 start_str = pd.Timestamp(start_date).strftime("%Y-%m-%d")
 end_str = pd.Timestamp(end_date).strftime("%Y-%m-%d")
@@ -51,7 +50,7 @@ end_str = pd.Timestamp(end_date).strftime("%Y-%m-%d")
 # ── Page-local sidebar controls ──────────────────────────────────────────────
 selected_ticker = st.sidebar.selectbox(
     "Ticker",
-    options=AI_TICKERS,
+    options=ticker_options,
     index=0,
 )
 
@@ -111,9 +110,9 @@ def _color_sentiment(val) -> str:
     if pd.isna(val):
         return ""
     if val >= 0.05:
-        return "color: #2ECC71;"
+        return "color: #345B48;"
     if val <= -0.05:
-        return "color: #E74C3C;"
+        return "color: #97482E;"
     return "color: #BDC3C7;"
 
 
@@ -143,11 +142,12 @@ def _lag_bar_colors(corrs: Dict[int, float]) -> List[str]:
 
 
 # ── Main data loading ────────────────────────────────────────────────────────
-st.title(f"📰 Sentiment Overlay — {selected_ticker}")
+st.subheader(selected_ticker)
 
 with st.spinner("Loading price and news sentiment data..."):
     try:
-        price_series = load_price_series(selected_ticker, start_str, end_str)
+        price_end = (pd.Timestamp(end_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        price_series = load_price_series(selected_ticker, start_str, price_end)
     except Exception:
         price_series = pd.Series(dtype=float, name=selected_ticker)
         logger.error(traceback.format_exc())
@@ -294,10 +294,7 @@ else:
             text=f"{selected_ticker} Price & VADER Daily Sentiment",
             font=dict(size=15),
         ),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
@@ -306,13 +303,13 @@ else:
     fig_overlay.update_xaxes(
         title_text="Date",
         showgrid=True,
-        gridcolor="rgba(255,255,255,0.07)",
+        gridcolor=RULE,
     )
     fig_overlay.update_yaxes(
         title_text=f"{selected_ticker} Price (USD)",
         secondary_y=False,
         showgrid=True,
-        gridcolor="rgba(255,255,255,0.07)",
+        gridcolor=RULE,
     )
     fig_overlay.update_yaxes(
         title_text="Daily Sentiment (VADER Compound)",
@@ -321,7 +318,7 @@ else:
         showgrid=False,
     )
 
-    st.plotly_chart(fig_overlay, width="stretch")
+    st.plotly_chart(fig_overlay, theme=None, width="stretch")
 
 # ── Row 3: Lag Correlation Bar Chart (full width) ────────────────────────────
 st.markdown("---")
@@ -352,7 +349,7 @@ else:
             )
         ]
     )
-    fig_lag.add_hline(y=0, line_color="rgba(255,255,255,0.4)", line_width=1)
+    fig_lag.add_hline(y=0, line_color="#898675", line_width=1)
     fig_lag.update_layout(
         title=dict(
             text=(
@@ -361,24 +358,21 @@ else:
             ),
             font=dict(size=14),
         ),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         xaxis=dict(
             title="Lag (days)",
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
         ),
         yaxis=dict(
             title="Pearson Correlation (r)",
             showgrid=True,
-            gridcolor="rgba(255,255,255,0.07)",
+            gridcolor=RULE,
         ),
         height=380,
     )
-    st.plotly_chart(fig_lag, width="stretch")
+    st.plotly_chart(fig_lag, theme=None, width="stretch")
 
 # ── Row 4: Headline Browser Expander ─────────────────────────────────────────
 with st.expander("Headline browser"):

@@ -2,13 +2,14 @@
 
 ## Overview
 
-The AI Impact on Markets Dashboard is a multi-page interactive Streamlit application that tracks how major artificial intelligence milestones—model releases, earnings announcements, partnerships, and regulatory actions—affect equity prices, volatility, sector correlations, options markets, and news sentiment. It brings together market data, macroeconomic context, econometric event studies, and derivatives analytics inside a single dark-themed analytical workspace.
+The AI Impact on Markets Dashboard is a multi-page interactive Streamlit application that tracks how major artificial intelligence milestones—model releases, earnings announcements, partnerships, and regulatory actions—affect equity prices, volatility, sector correlations, options markets, and news sentiment. It brings together market data, macroeconomic context, econometric event studies, and derivatives analytics in Strata, a Streamlit workspace with shared basket and date filters.
 
 The dashboard is designed for quantitative analysts, retail and institutional investors, finance students, and technology researchers who want to evaluate the market footprint of AI stocks without building custom data pipelines from scratch. Users can move seamlessly from high-level price charts to statistical abnormal-return studies, implied volatility surfaces, rolling beta regimes, headline sentiment analysis, and interactive portfolio backtesting.
 
 ## Features
 
-- **Market Overview** (`pages/1_overview.py`): Displays annotated candlestick and line charts with AI event markers, cumulative return comparisons against benchmarks, and key ticker fundamentals.
+- **Market Overview** (`pages/1_overview.py`): Opens with a return comparison against SPY. Select a ticker to compare it with SPY or open an illustrated announcement to start an event study. Price, volume, fundamentals and VIX regimes appear below the comparison.
+- **Events** (`pages/events.py`) shows the full announcement timeline for the chosen dates. Use **View all events** from the overview or **Discover → Events**. Search by name, combine categories or jump to a year. Select a row to study that event and choose **Back to events** to return to the filtered list.
 - **Event Study** (`pages/2_event_study.py`): Computes market-model Cumulative Abnormal Returns (CAR) and average CAR (CAAR) with 95% confidence bands around selected AI events alongside realized volatility context.
 - **Derivatives Surface** (`pages/3_derivatives.py`): Visualizes 3D implied volatility surfaces, front-month volatility smiles, volatility spreads (IV minus 21-day realized volatility), and put-call ratios by expiry.
 - **Sector Heatmap** (`pages/4_sector_heatmap.py`): Presents return correlation matrices, cross-period sector return heatmaps, top/bottom performers, rolling beta charts against SPY/QQQ, and event-driven beta shifts.
@@ -54,10 +55,16 @@ Both API keys are optional—the dashboard degrades gracefully without them by s
 ai_impact_on_markets/
 ├── .streamlit/
 │   └── config.toml
+├── assets/
+│   ├── illustrations/
+│   └── strata.css
 ├── components/
 │   ├── candlestick.py
 │   ├── car_chart.py
 │   ├── heatmap.py
+│   ├── layout.py
+│   ├── overview.py
+│   ├── theme.py
 │   └── iv_surface.py
 ├── data/
 │   ├── __init__.py
@@ -68,11 +75,13 @@ ai_impact_on_markets/
 ├── features/
 │   ├── __init__.py
 │   ├── beta.py
+│   ├── overview.py
 │   ├── returns.py
 │   ├── sentiment.py
 │   └── volatility.py
 ├── pages/
 │   ├── 1_overview.py
+│   ├── events.py
 │   ├── 2_event_study.py
 │   ├── 3_derivatives.py
 │   ├── 4_sector_heatmap.py
@@ -80,6 +89,7 @@ ai_impact_on_markets/
 │   └── 6_simulator.py
 ├── tests/
 │   ├── smoke_test_project_configuration.py
+│   ├── test_overview.py
 │   └── test_integration.py
 ├── utils/
 │   ├── cache.py
@@ -94,7 +104,9 @@ ai_impact_on_markets/
 
 ## Methodology notes
 
-**Market model event study:** For each ticker and AI event date, daily log returns are regressed against the market benchmark (SPY) over a trailing estimation window (`-120` to `-20` trading days by default) using ordinary least squares (OLS) to obtain intercept (alpha) and slope (beta) estimates. Abnormal returns (AR) inside the event window (`-10` to `+10` trading days) are computed as actual returns minus predicted market-model returns, then summed cumulatively to yield Cumulative Abnormal Returns (CAR). Across multiple events or tickers, cross-sectional average CAR (CAAR) is plotted with 95% confidence intervals derived from the cross-sectional standard error.
+**Overview returns.** Each selected stock starts with equal weight on the first common trading day. The chart tracks the average cumulative return from adjusted closing prices without rebalancing. SPY uses the same dates when available. The page shows the actual comparison period and identifies excluded tickers.
+
+**Market model event study:** For each ticker and AI event date, daily log returns are regressed against the market benchmark (SPY) over a trailing estimation window (`-120` to `-20` trading days by default) using ordinary least squares (OLS) to obtain intercept (alpha) and slope (beta) estimates. Abnormal returns (AR) inside the selected event window (5 to 20 trading days on either side) are computed as actual returns minus predicted market-model returns, then summed cumulatively to yield Cumulative Abnormal Returns (CAR). Across multiple events or tickers, cross-sectional average CAR (CAAR) is plotted with 95% confidence intervals derived from the cross-sectional standard error.
 
 **Implied volatility surface:** Option chains are fetched across multiple upcoming expiries and pivoted into a strike-by-expiry implied volatility matrix. When rendering the 3D surface, expiry column labels are supported as either integer days-to-expiry or calendar date strings (converted to DTE relative to the current date), and NaN-safe averages draw a horizontal reference plane at the mean implied volatility. Front-month implied volatility is compared against annualized 21-day realized log-return volatility to estimate the volatility spread and highlight potential options over- or under-pricing.
 

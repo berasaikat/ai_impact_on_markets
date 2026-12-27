@@ -9,16 +9,7 @@ from typing import List, Optional
 import pandas as pd
 import plotly.graph_objects as go
 
-# Muted color palette for individual CAR lines
-_INDIVIDUAL_COLORS = [
-    "#A6CEE3",
-    "#B2DF8A",
-    "#FB9A99",
-    "#FDBF6F",
-    "#CAB2D6",
-    "#FFFF99",
-    "#B15928",
-]
+from components.theme import CHART, COLORS, PINE, RULE, RUST
 
 
 def car_chart(
@@ -27,164 +18,48 @@ def car_chart(
     event_label: str = "",
     show_individual: bool = False,
     individual_cars: Optional[List[pd.Series]] = None,
+    comparison: Optional[pd.Series] = None,
 ) -> go.Figure:
-    """
-    Render cumulative abnormal return line chart with 95% confidence interval shading.
-
-    Parameters
-    ----------
-    car_df : pd.DataFrame
-        DataFrame with columns ['day_offset', 'CAAR'].
-    ci_df : pd.DataFrame
-        DataFrame with columns ['day_offset', 'CI_lower', 'CI_upper'].
-    event_label : str, default=''
-        Label to display in the chart title.
-    show_individual : bool, default=False
-        Whether to plot individual CAR series in the background.
-    individual_cars : list[pd.Series] | None, default=None
-        List of pd.Series indexed by day_offset with CAR values for individual events.
-
-    Returns
-    -------
-    go.Figure
-        Plotly figure ready for st.plotly_chart.
-    """
-    # Merge and sort by day_offset
-    car_sorted = car_df.sort_values("day_offset")
-    ci_sorted = ci_df.sort_values("day_offset")
-
-    # Ensure day_offset is integer
-    car_sorted["day_offset"] = car_sorted["day_offset"].astype(int)
-    ci_sorted["day_offset"] = ci_sorted["day_offset"].astype(int)
-
-    day_offsets = car_sorted["day_offset"].values
-    caar_values = car_sorted["CAAR"].values
-
-    # Build figure
+    """Show the basket band and average alongside an optional ticker CAR."""
+    mean = car_df.set_index("day_offset")["CAAR"].sort_index()
     fig = go.Figure()
+    if not ci_df.empty and ci_df["CI_upper"].notna().any():
+        band = ci_df.set_index("day_offset").reindex(mean.index)
+        fig.add_scatter(x=mean.index, y=band.CI_upper, mode="lines", line_width=0,
+                        showlegend=False, hoverinfo="skip")
+        fig.add_scatter(x=mean.index, y=band.CI_lower, mode="lines", line_width=0,
+                        fill="tonexty", fillcolor="rgba(52,91,72,.12)",
+                        name="95% CI", hoverinfo="skip", legendrank=4)
 
-    # 1. Confidence band (shaded area between lower and upper)
-    ci_upper = ci_sorted.set_index("day_offset").reindex(day_offsets)["CI_upper"].values
-    ci_lower = ci_sorted.set_index("day_offset").reindex(day_offsets)["CI_lower"].values
-
-    fig.add_trace(
-        go.Scatter(
-            x=day_offsets,
-            y=ci_upper,
-            fill=None,
-            mode="lines",
-            line=dict(width=0),
-            showlegend=False,
-            name="CI Upper",
-        )
-    )
-    fig.add_trace(
-        go.Scatter(
-            x=day_offsets,
-            y=ci_lower,
-            fill="tonexty",
-            fillcolor="rgba(55,138,221,0.15)",
-            mode="lines",
-            line=dict(width=0),
-            name="95% Confidence Interval",
-            showlegend=True,
-        )
-    )
-
-    # 2. Main CAR line
-    fig.add_trace(
-        go.Scatter(
-            x=day_offsets,
-            y=caar_values,
-            mode="lines+markers",
-            line=dict(color="#378ADD", width=2.5),
-            marker=dict(size=4, color="#378ADD"),
-            name="CAAR",
-        )
-    )
-
-    # 3. Individual CAR lines (if requested)
     if show_individual and individual_cars:
-        for i, car_series in enumerate(individual_cars):
-            if car_series is None or car_series.empty:
-                continue
-            # Ensure index is integer day offsets
-            idx = car_series.index.astype(int)
-            vals = car_series.values
-            color = _INDIVIDUAL_COLORS[i % len(_INDIVIDUAL_COLORS)]
-            fig.add_trace(
-                go.Scatter(
-                    x=idx,
-                    y=vals,
-                    mode="lines",
-                    line=dict(color=color, width=1.2, dash="dot"),
-                    opacity=0.4,
-                    showlegend=False,
-                    hoverinfo="skip",
-                )
-            )
-        # Add a dummy legend entry for "Individual events"
-        fig.add_trace(
-            go.Scatter(
-                x=[None],
-                y=[None],
-                mode="lines",
-                line=dict(color="gray", width=1.2, dash="dot"),
-                opacity=0.4,
-                name=f"Individual CARs (n={len(individual_cars)})",
-            )
-        )
+        for i, series in enumerate(individual_cars):
+            fig.add_scatter(x=series.index, y=series, mode="lines", name=str(series.name),
+                            line=dict(width=1.2, color=COLORS[i % len(COLORS)], dash="dot"),
+                            opacity=.55, showlegend=False, hovertemplate="%{y:+.2%}")
 
-    # Day 0 vertical line
-    fig.add_vline(x=0, line_dash="dash", line_color="rgba(255,255,255,0.4)", line_width=1.5)
+    compare = comparison is not None
+    fig.add_scatter(x=mean.index, y=mean, mode="lines+markers", name="Basket average",
+                    line=dict(color=RUST if compare else PINE, width=2.2,
+                              dash="dash" if compare else "solid"),
+                    marker_size=4, hovertemplate="%{y:+.2%}", legendrank=2)
+    if compare:
+        fig.add_scatter(x=mean.index, y=comparison.reindex(mean.index), name=str(comparison.name),
+                        mode="lines+markers", line=dict(width=2.6, color=PINE),
+                        marker_size=5, hovertemplate="%{y:+.2%}", legendrank=1)
 
-    # Zero horizontal line
-    fig.add_hline(y=0, line_dash="dot", line_color="rgba(255,255,255,0.3)", line_width=1)
-
-    # X-axis formatting with custom labels
-    tick_vals = []
-    tick_text = []
-    for offset in day_offsets:
-        # Show every 5 days +/-10, plus Event at 0
-        if abs(offset) % 5 == 0 or offset == 0:
-            tick_vals.append(offset)
-            if offset == 0:
-                tick_text.append("Event")
-            elif offset > 0:
-                tick_text.append(f"+{offset}")
-            else:
-                tick_text.append(str(offset))
-
-    # Layout styling
-    title_text = f"Cumulative Abnormal Return - {event_label}" if event_label else "Cumulative Abnormal Return"
+    fig.add_vline(x=0, line_dash="dot", line_color="#706B5A", line_width=1.5)
+    fig.add_hline(y=0, line_color="#B4AD99", line_width=1, layer="below")
+    ticks = sorted({mean.index[0], 0, mean.index[-1]} |
+                   {d for d in mean.index if d % 5 == 0 and abs(d) < mean.index[-1] - 2})
     fig.update_layout(
-        title=dict(text=title_text, font=dict(size=15)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
-        margin=dict(l=40, r=40, t=60, b=40),
-        hovermode="x unified",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        **CHART, height=355, hovermode="x unified",
+        title=dict(text=event_label, font_size=15) if event_label else None,
+        margin=dict(l=0, r=12, t=55 if event_label else 12, b=10),
+        legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0),
     )
-
-    fig.update_xaxes(
-        title_text="Days Relative to Event",
-        tickmode="array",
-        tickvals=tick_vals,
-        ticktext=tick_text,
-        showgrid=True,
-        gridcolor="rgba(255,255,255,0.07)",
-        zeroline=False,
-    )
-    fig.update_yaxes(
-        title_text="Cumulative Abnormal Return",
-        tickformat=".1%",
-        showgrid=True,
-        gridcolor="rgba(255,255,255,0.07)",
-        zeroline=False,
-    )
-
+    fig.update_xaxes(tickmode="array", tickvals=ticks, showgrid=False, zeroline=False,
+                     ticktext=["Event" if d == 0 else f"{d:+d}" for d in ticks])
+    fig.update_yaxes(tickformat=".1%", gridcolor=RULE, zeroline=False)
     return fig
 
 
@@ -215,7 +90,7 @@ def caar_bar_chart(event_cars: dict, title: str = "CAAR by Event") -> go.Figure:
     values = [item[1] for item in sorted_items]
 
     # Define bar colors: positive green, negative red
-    colors = ["#2ECC71" if v >= 0 else "#E74C3C" for v in values]
+    colors = ["#345B48" if v >= 0 else "#97482E" for v in values]
 
     fig = go.Figure(
         go.Bar(x=labels, y=values, marker_color=colors, text=[f"{v:.2%}" for v in values], textposition="outside")
@@ -223,10 +98,7 @@ def caar_bar_chart(event_cars: dict, title: str = "CAAR by Event") -> go.Figure:
 
     fig.update_layout(
         title=dict(text=title, font=dict(size=15)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=80),
         xaxis_title="Event",
         yaxis_title="CAAR (t=+5)",
@@ -234,7 +106,7 @@ def caar_bar_chart(event_cars: dict, title: str = "CAAR by Event") -> go.Figure:
         showlegend=False,
     )
 
-    fig.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)", tickangle=45)
-    fig.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
+    fig.update_xaxes(showgrid=True, gridcolor=RULE, tickangle=45)
+    fig.update_yaxes(showgrid=True, gridcolor=RULE)
 
     return fig

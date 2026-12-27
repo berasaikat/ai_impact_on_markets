@@ -1,0 +1,24 @@
+[theme]
+base                     = "light"
+primaryColor             = "#345B48"
+backgroundColor          = "#F8F5EB"
+secondaryBackgroundColor = "#EAE5D5"
+textColor                = "#292B23"
+borderColor              = "#D6D1C1"
+greenColor               = "#345B48"
+redColor                 = "#97482E"
+baseRadius               = "0.2rem"
+buttonRadius             = "0.2rem"
+showSidebarBorder        = true
+font                     = "sans serif"
+
+[theme.sidebar]
+backgroundColor          = "#F8F5EB"
+secondaryBackgroundColor = "#EAE5D5"
+
+[server]
+headless                 = true
+maxUploadSize            = 50
+
+[runner]
+magicEnabled             = false

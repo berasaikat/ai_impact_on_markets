@@ -7,16 +7,10 @@ from typing import List, Optional, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
+
 from plotly.subplots import make_subplots
 
-# Category colors for event annotations
-CATEGORY_COLOURS = {
-    "model_release": "#4B9CD3",
-    "earnings": "#F5A623",
-    "partnership": "#7ED321",
-    "regulatory": "#D0021B",
-    "hardware": "#9B59B6",
-}
+from components.theme import CHART, EVENT_COLORS, INK, PINE, RULE, RUST
 
 
 def annotated_candlestick(
@@ -61,7 +55,7 @@ def annotated_candlestick(
 
     # Define color for volume bars: green if close >= open, else red
     volume_color = [
-        "#2ECC71" if close >= open_ else "#E74C3C"
+        PINE if close >= open_ else RUST
         for close, open_ in zip(df["Close"], df["Open"])
     ]
 
@@ -112,14 +106,14 @@ def annotated_candlestick(
             )
         )
 
+    fig.update_traces(selector=dict(type="candlestick"),
+                      increasing_line_color=PINE, decreasing_line_color=RUST)
+    fig.update_xaxes(rangeslider_visible=False)
     # Title
     title_text = f"{ticker} - Price & Volume" if add_volume else f"{ticker} - Price"
     fig.update_layout(
         title=dict(text=title_text, font=dict(size=15)),
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Arial", size=12, color="#E0E0E0"),
+        **CHART,
         margin=dict(l=40, r=40, t=60, b=40),
         hovermode="x unified",
     )
@@ -127,7 +121,7 @@ def annotated_candlestick(
     # Gridlines
     fig.update_xaxes(
         showgrid=True,
-        gridcolor="rgba(255,255,255,0.07)",
+        gridcolor=RULE,
         rangeselector=dict(
             buttons=[
                 dict(count=1, label="1M", step="month", stepmode="backward"),
@@ -137,9 +131,9 @@ def annotated_candlestick(
                 dict(count=1, label="1Y", step="year", stepmode="backward"),
                 dict(step="all", label="All"),
             ]
-        ),
+        ), row=1 if add_volume else None, col=1 if add_volume else None,
     )
-    fig.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
+    fig.update_yaxes(showgrid=True, gridcolor=RULE)
 
     # Highlight window (vertical rectangle)
     if highlight_window is not None:
@@ -159,21 +153,19 @@ def annotated_candlestick(
             if date is None:
                 continue
             
-            # Convert date to unix timestamp in milliseconds for plotly datetime axis
-            date_ms = pd.to_datetime(date).timestamp() * 1000
+            if not df.index.min() <= pd.Timestamp(date) <= df.index.max():
+                continue
             
             label = event.get("label", "")
             category = event.get("category", "default")
-            color = CATEGORY_COLOURS.get(category, "#888888")
-
             fig.add_vline(
-                x=date_ms,
+                x=date,
                 line_dash="dot",
-                line_color=color,
-                annotation_text=label,
-                annotation_position="top left",
-                annotation_font_size=9,
-                annotation_font_color=color,
+                line_color=EVENT_COLORS.get(category, RULE),
+                line_width=1,
             )
+            if len(events) <= 3:
+                fig.add_annotation(x=date, y=1, yref="paper", text=label, showarrow=False,
+                                   font=dict(size=10, color=INK))
 
     return fig

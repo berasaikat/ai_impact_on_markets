@@ -14,6 +14,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from components.heatmap import correlation_heatmap, sector_return_heatmap
+from components.theme import CHART, RULE
 from config import (
     AI_ADJACENT_TICKERS,
     AI_EVENTS,
@@ -31,8 +32,6 @@ from features.returns import log_returns
 
 logger = logging.getLogger(__name__)
 
-# ── Page config (must be first Streamlit call) ──────────────────────────────
-st.set_page_config(page_title="Sector Heatmap", layout="wide")
 
 # ── Read global session state ────────────────────────────────────────────────
 start_date = st.session_state.get(
@@ -42,21 +41,10 @@ end_date = st.session_state.get("end_date", pd.Timestamp.today().date())
 default_basket = st.session_state.get("basket", "AI Pure-Play")
 
 start_str = pd.Timestamp(start_date).strftime("%Y-%m-%d")
-end_str = pd.Timestamp(end_date).strftime("%Y-%m-%d")
+end_str = (pd.Timestamp(end_date) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
 
 # ── Page-local sidebar controls ──────────────────────────────────────────────
-universe_options = ["AI Pure-Play", "AI Adjacent", "Both"]
-default_universe_idx = (
-    universe_options.index(default_basket)
-    if default_basket in universe_options
-    else 0
-)
-
-universe = st.sidebar.radio(
-    "Universe",
-    options=universe_options,
-    index=default_universe_idx,
-)
+universe = default_basket
 
 corr_window = st.sidebar.selectbox(
     "Correlation window",
@@ -123,9 +111,9 @@ def _color_signed(val) -> str:
     if pd.isna(val):
         return ""
     if val > 0:
-        return "color: #2ECC71;"
+        return "color: #345B48;"
     if val < 0:
-        return "color: #E74C3C;"
+        return "color: #97482E;"
     return ""
 
 
@@ -154,7 +142,6 @@ def load_benchmark_data(start: str, end: str) -> pd.DataFrame:
 
 
 # ── Main data loading ────────────────────────────────────────────────────────
-st.title("🗺️ Sector Heatmap & Rolling Beta")
 
 all_unique_tickers = _dedupe(ALL_TICKERS)
 selected_tickers_raw = _dedupe(get_ai_basket(universe))
@@ -201,7 +188,7 @@ else:
             corr_returns_df,
             title=f"Return Correlation ({universe}, {corr_window})",
         )
-        st.plotly_chart(fig_corr, width="stretch")
+        st.plotly_chart(fig_corr, theme=None, width="stretch")
     except Exception:
         st.error("Failed to render correlation heatmap.")
         logger.error(traceback.format_exc())
@@ -214,7 +201,7 @@ with col_left:
     st.subheader("All Tickers vs Period Returns")
     try:
         fig_sector = sector_return_heatmap(all_returns_df, sector_map)
-        st.plotly_chart(fig_sector, width="stretch")
+        st.plotly_chart(fig_sector, theme=None, width="stretch")
     except Exception:
         st.error("Failed to render sector return heatmap.")
         logger.error(traceback.format_exc())
@@ -317,7 +304,7 @@ else:
         fig_beta.add_hline(
             y=1.0,
             line_dash="dash",
-            line_color="rgba(255,255,255,0.6)",
+            line_color="#898675",
             line_width=1.5,
             annotation_text="Beta = 1.0",
             annotation_position="top left",
@@ -327,20 +314,17 @@ else:
                 text=f"Rolling {beta_window}-Day Beta vs {benchmark_symbol}",
                 font=dict(size=15),
             ),
-            template="plotly_dark",
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(family="Arial", size=12, color="#E0E0E0"),
+            **CHART,
             margin=dict(l=40, r=140, t=60, b=40),
             xaxis=dict(
                 title="Date",
                 showgrid=True,
-                gridcolor="rgba(255,255,255,0.07)",
+                gridcolor=RULE,
             ),
             yaxis=dict(
                 title=f"Beta ({benchmark_symbol})",
                 showgrid=True,
-                gridcolor="rgba(255,255,255,0.07)",
+                gridcolor=RULE,
             ),
             legend=dict(
                 title="Ticker",
@@ -352,7 +336,7 @@ else:
             ),
             height=500,
         )
-        st.plotly_chart(fig_beta, width="stretch")
+        st.plotly_chart(fig_beta, theme=None, width="stretch")
 
 # ── Row 4: Beta Change Around Recent AI Events ───────────────────────────────
 with st.expander("Beta change around events"):

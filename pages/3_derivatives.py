@@ -15,6 +15,7 @@ import streamlit as st
 import yfinance as yf
 
 from components.iv_surface import iv_smile, iv_surface_3d
+from components.theme import CHART, RULE
 from config import REALIZED_VOL_WINDOW
 from data import (
     build_iv_matrix,
@@ -23,20 +24,19 @@ from data import (
     fetch_options_chain,
     fetch_vix,
     get_put_call_ratio,
+    get_ai_basket,
 )
 from features.volatility import realized_vol, vol_spread
 from utils.formatting import fmt_pct, fmt_ratio
 
-# ── Page config (must be first Streamlit call) ──────────────────────────────
-st.set_page_config(layout="wide")
 
 # ── Read global session state ────────────────────────────────────────────────
 start = st.session_state.get("start_date", pd.Timestamp("2022-01-01").date())
 end = st.session_state.get("end_date", pd.Timestamp.today().date())
-basket = st.session_state.get("basket", "AI Pure-Play")  # not used here
+basket = st.session_state.get("basket", "AI Pure-Play")
 
 # ── Page-local sidebar controls ──────────────────────────────────────────────
-ticker_options = ["NVDA", "MSFT", "GOOGL", "META", "AMD"]
+ticker_options = list(dict.fromkeys(get_ai_basket(basket)))
 selected_ticker = st.sidebar.selectbox("Ticker", options=ticker_options, index=0)
 
 view_mode = st.sidebar.radio("View", ["3D Surface", "IV Smile", "Both"])
@@ -152,7 +152,7 @@ with st.spinner("Loading derivatives data..."):
     # Put-call ratio for front-month
     pcr = get_put_call_ratio(selected_ticker, front_month)
     # Realized volatility (21-day)
-    price_df = get_price_data(selected_ticker, start, end)
+    price_df = get_price_data(selected_ticker, start, end + timedelta(days=1))
     if not price_df.empty:
         returns = np.log(price_df["Close"] / price_df["Close"].shift(1)).dropna()
         realized = realized_vol(returns.to_frame(name=selected_ticker), window=REALIZED_VOL_WINDOW, annualize=True)
@@ -174,7 +174,7 @@ with st.spinner("Loading derivatives data..."):
     pcr_by_expiry = get_put_call_ratio_by_expiry(selected_ticker, expiries)
 
 # ── Layout ────────────────────────────────────────────────────────────────────
-st.title(f"📊 Derivatives Analytics – {selected_ticker}")
+st.subheader(selected_ticker)
 
 # Row 1: Metric cards
 col1, col2, col3, col4 = st.columns(4)
@@ -204,7 +204,7 @@ if view_mode in ["3D Surface", "Both"]:
     if iv_matrix is not None and not iv_matrix.empty:
         try:
             fig_surface = iv_surface_3d(iv_matrix, ticker=selected_ticker)
-            st.plotly_chart(fig_surface, width="stretch")
+            st.plotly_chart(fig_surface, theme=None, width="stretch")
         except Exception as e:
             st.error("Failed to render 3D surface")
             logging.error(traceback.format_exc())
@@ -216,7 +216,7 @@ if view_mode in ["IV Smile", "Both"]:
     if iv_matrix is not None and front_month in iv_matrix.columns:
         try:
             fig_smile = iv_smile(iv_matrix, expiry=front_month, ticker=selected_ticker)
-            st.plotly_chart(fig_smile, width="stretch")
+            st.plotly_chart(fig_smile, theme=None, width="stretch")
         except Exception as e:
             st.error("Failed to render IV smile")
             logging.error(traceback.format_exc())
@@ -240,18 +240,15 @@ if show_vol_spread:
                                              name="Realized Vol (21d)", line=dict(color="#F5A623")))
                 fig_vol.update_layout(
                     title="ATM IV vs Realized Volatility (last 60 days)",
-                    template="plotly_dark",
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    plot_bgcolor="rgba(0,0,0,0)",
-                    font=dict(family="Arial", size=12, color="#E0E0E0"),
+                    **CHART,
                     margin=dict(l=40, r=40, t=60, b=40),
                     yaxis_tickformat=".1%",
                     xaxis_title="Date",
                     yaxis_title="Volatility (Annualized)",
                 )
-                fig_vol.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-                fig_vol.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-                st.plotly_chart(fig_vol, width="stretch")
+                fig_vol.update_xaxes(showgrid=True, gridcolor=RULE)
+                fig_vol.update_yaxes(showgrid=True, gridcolor=RULE)
+                st.plotly_chart(fig_vol, theme=None, width="stretch")
             else:
                 st.info("Insufficient overlapping data for volatility time series.")
         else:
@@ -269,18 +266,15 @@ if show_vol_spread:
             ])
             fig_pcr.update_layout(
                 title="Put-Call Ratio by Expiry (Volume)",
-                template="plotly_dark",
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-                font=dict(family="Arial", size=12, color="#E0E0E0"),
+                **CHART,
                 margin=dict(l=40, r=40, t=60, b=80),
                 xaxis_title="Expiry Date",
                 yaxis_title="Put-Call Ratio",
                 xaxis_tickangle=45,
             )
-            fig_pcr.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-            fig_pcr.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-            st.plotly_chart(fig_pcr, width="stretch")
+            fig_pcr.update_xaxes(showgrid=True, gridcolor=RULE)
+            fig_pcr.update_yaxes(showgrid=True, gridcolor=RULE)
+            st.plotly_chart(fig_pcr, theme=None, width="stretch")
         else:
             st.info("Put-call ratios not available for this ticker.")
 

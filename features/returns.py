@@ -223,26 +223,11 @@ def compute_car(
     Raises
     ------
     ValueError
-        If event_date cannot be found within 3 calendar days of the index,
+        If no market session is available within four days on or after the event,
         or if too many NaN values in the window.
     """
-    # Convert event_date to Timestamp
-    event_ts = pd.Timestamp(event_date)
-
-    # Find nearest date in ar_series index within ±3 calendar days
     idx = ar_series.index
-    if event_ts in idx:
-        event_pos = idx.get_loc(event_ts)
-        event_date_found = event_ts
-    else:
-        # Find nearest date within ±3 days
-        tolerance = pd.Timedelta(days=3)
-        candidates = idx[(idx >= event_ts - tolerance) & (idx <= event_ts + tolerance)]
-        if len(candidates) == 0:
-            raise ValueError(f"Event date {event_date} not found within 3 calendar days of index")
-        event_date_found = candidates[0]
-        event_pos = idx.get_loc(event_date_found)
-        logger.info(f"Event date {event_date} mapped to nearest trading day {event_date_found.date()}")
+    event_pos = event_position(idx, event_date)
 
     # Slice event window using integer positions
     start_offset, end_offset = window
@@ -294,89 +279,74 @@ def multi_event_car(
         car_mean_df : DataFrame with columns ['day_offset', 'CAAR'].
         car_ci_df : DataFrame with columns ['day_offset', 'CI_lower', 'CI_upper'].
     """
-    from statsmodels.stats.weightstats import DescrStatsW
-
-    all_car_series = []  # list of pd.Series indexed by day offset
-
-    total_combinations = len(ticker_returns) * len(events)
-    processed = 0
-
-    for ticker, ret_series in ticker_returns.items():
-        for event in events:
-            processed += 1
-            event_label = event.get("label", "unknown")
-            event_date = event["date"]
-            logger.info(f"Processing event {processed}/{total_combinations}: {event_label} for {ticker}")
-
-            try:
-                # Align stock and market returns around the event
-                # Slice estimation window: we need a continuous period ending at `window[1]`? Actually
-                # The market model is estimated on estimation_window (e.g., -120 to -20) relative to event.
-                # We'll extract the full period from min(estimation start, window start) to max(estimation end, window end)
-                # but simpler: we can call estimate_market_model with series sliced to the estimation window.
-                # We need to locate event position in the combined series.
-                # Create aligned DataFrame of stock and market returns
-                combined = pd.DataFrame({ticker: ret_series, "mkt": mkt_ret}).dropna()
-                if combined.empty:
-                    raise ValueError("No overlapping data for ticker and market")
-
-                # Find event position
-                event_ts = pd.Timestamp(event_date)
-                idx = combined.index
-                if event_ts not in idx:
-                    # Find nearest within 3 days
-                    tolerance = pd.Timedelta(days=3)
-                    candidates = idx[(idx >= event_ts - tolerance) & (idx <= event_ts + tolerance)]
-                    if len(candidates) == 0:
-                        raise ValueError(f"Event date {event_date} not found within 3 days of combined index")
-                    event_pos = idx.get_loc(candidates[0])
-                else:
-                    event_pos = idx.get_loc(event_ts)
-
-                # Estimation window: from event_pos + start_offset to event_pos + end_offset
-                est_start, est_end = ESTIMATION_WINDOW
-                est_start_pos = event_pos + est_start
-                est_end_pos = event_pos + est_end
-                if est_start_pos < 0 or est_end_pos > len(idx):
-                    raise ValueError("Estimation window out of bounds")
-                est_stock = combined.iloc[est_start_pos:est_end_pos][ticker]
-                est_mkt = combined.iloc[est_start_pos:est_end_pos]["mkt"]
-
-                # Estimate market model
-                alpha, beta, _ = estimate_market_model(est_stock, est_mkt, ESTIMATION_WINDOW)
-
-                # Compute abnormal returns for the full series (or at least from window start to end)
-                ar = compute_abnormal_returns(combined[ticker], combined["mkt"], alpha, beta)
-
-                # Compute CAR over event window
-                car = compute_car(ar, event_date, window)
-                all_car_series.append(car)
-
-            except (ValueError, IndexError) as e:
-                logger.warning(f"Skipping {ticker} / {event_label}: {e}")
-                continue
-
-    if not all_car_series:
+    paths = event_car_paths(ticker_returns, mkt_ret, events, window)
+    if paths.empty:
         raise RuntimeError("All event-ticker combinations failed to produce CAR")
+    return summarize_car(paths)
 
-    # Build matrix: rows = day offsets, columns = individual CAR series
-    all_offsets = sorted(set().union(*(s.index for s in all_car_series)))
-    car_matrix = pd.DataFrame(index=all_offsets)
-    for i, car_ser in enumerate(all_car_series):
-        car_matrix[i] = car_ser
 
-    # Compute cross-sectional mean and CI (assuming independence)
-    mean_car = car_matrix.mean(axis=1)
-    std_car = car_matrix.std(axis=1, ddof=1)
-    n = car_matrix.count(axis=1)
-    se = std_car / np.sqrt(n)
-    ci_width = 1.96 * se
-    ci_lower = mean_car - ci_width
-    ci_upper = mean_car + ci_width
+def event_position(index: pd.DatetimeIndex, event_date: str) -> int:
+    """Anchor day zero to the announcement or the next market session."""
+    pos = index.get_indexer([pd.Timestamp(event_date)], method="backfill",
+                            tolerance=pd.Timedelta(days=4))[0]
+    if pos < 0:
+        raise ValueError(f"No market session within four days of {event_date}")
+    return int(pos)
 
-    car_mean_df = pd.DataFrame({"day_offset": mean_car.index, "CAAR": mean_car.values})
-    car_ci_df = pd.DataFrame(
-        {"day_offset": mean_car.index, "CI_lower": ci_lower.values, "CI_upper": ci_upper.values}
-    )
 
-    return car_mean_df, car_ci_df
+def event_car_paths(
+    ticker_returns: Dict[str, pd.Series],
+    mkt_ret: pd.Series,
+    events: List[dict],
+    window: Tuple[int, int] = EVENT_WINDOW,
+) -> pd.DataFrame:
+    """One complete CAR path per (announcement date, label, ticker).
+
+    Use the benchmark calendar for every ticker. Dropping a missing session
+    from one stock would move its observations to a different trading day.
+    """
+    market = mkt_ret.dropna().sort_index()
+    est_start, est_end = ESTIMATION_WINDOW
+    paths = {}
+    for event in events:
+        try:
+            pos = event_position(market.index, event["date"])
+        except ValueError:
+            continue
+        if pos + min(window[0], est_start) < 0 or pos + window[1] >= len(market):
+            continue
+        estimation = market.iloc[pos + est_start:pos + est_end]
+        period = market.iloc[pos + window[0]:pos + window[1] + 1]
+        for symbol, returns in ticker_returns.items():
+            actual = returns.reindex(period.index)
+            if actual.isna().any():
+                continue
+            try:
+                alpha, beta, _ = estimate_market_model(
+                    returns.reindex(estimation.index), estimation, ESTIMATION_WINDOW
+                )
+                abnormal = compute_abnormal_returns(actual, period, alpha, beta)
+                car = compute_car(abnormal, event["date"], window)
+            except (IndexError, ValueError) as exc:
+                logger.warning("Skipping %s / %s: %s", symbol, event["label"], exc)
+                continue
+            paths[event["date"], event["label"], symbol] = car
+
+    matrix = pd.DataFrame(paths)
+    if not matrix.empty:
+        matrix.columns.names = ["date", "event", "ticker"]
+        matrix.index.name = "day_offset"
+    return matrix
+
+
+def summarize_car(paths: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Equal weight per valid stock-event pair, with the original 95% band."""
+    mean = paths.mean(axis=1)
+    width = 1.96 * paths.sem(axis=1)
+    averages = pd.DataFrame({"day_offset": paths.index, "CAAR": mean.to_numpy()})
+    intervals = pd.DataFrame({
+        "day_offset": paths.index,
+        "CI_lower": (mean - width).to_numpy(),
+        "CI_upper": (mean + width).to_numpy(),
+    })
+    return averages, intervals

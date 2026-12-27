@@ -5,44 +5,56 @@ Event Study page: Cumulative abnormal returns around AI events.
 
 import logging
 import traceback
-from copy import deepcopy
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from components.theme import CHART, RULE
 from components.car_chart import car_chart, caar_bar_chart
-from config import AI_TICKERS, BENCHMARK_TICKER, ESTIMATION_WINDOW
-from data import fetch_ohlcv, get_ai_basket, get_ai_events, get_benchmark
+from config import BENCHMARK_TICKER, ESTIMATION_WINDOW
+from data import fetch_ohlcv, get_ai_basket, get_ai_events
+from features.overview import events_in_range, suggested_event
 from features.returns import log_returns, multi_event_car
 from features.volatility import realized_vol
 from utils.formatting import fmt_pct, fmt_ratio
 
-# ── Page config (must be first Streamlit call) ──────────────────────────────
-st.set_page_config(layout="wide")
 
 # ── Read global session state ────────────────────────────────────────────────
 start = st.session_state.get("start_date", pd.Timestamp("2022-01-01").date())
 end = st.session_state.get("end_date", pd.Timestamp.today().date())
 basket = st.session_state.get("basket", "AI Pure-Play")
 
+if st.session_state.get("study_from_timeline"):
+    st.page_link("pages/events.py", label="Back to events", icon=":material/arrow_back:")
+
 # ── Page-local sidebar controls ──────────────────────────────────────────────
-all_events = get_ai_events()
+all_events = events_in_range(get_ai_events(), start, end)
+if not all_events:
+    st.info("No AI events in the selected dates. Widen the date range to run a study.")
+    st.stop()
 event_labels = [e["label"] for e in all_events]
-default_events = event_labels[:5] if len(event_labels) >= 5 else event_labels
+default_events = [e for e in st.session_state.get("study_events", []) if e in event_labels]
+if not default_events:
+    default_events = [suggested_event(all_events, st.session_state.get("study_days", 5))["label"]]
 
 selected_event_labels = st.sidebar.multiselect(
-    "Select events", options=event_labels, default=default_events
+    "Select events", options=event_labels, default=default_events, key="study_event_input"
 )
+st.session_state.study_events = selected_event_labels
 
-all_tickers = get_ai_basket(basket)
-default_tickers = all_tickers[:5] if len(all_tickers) >= 5 else all_tickers
+all_tickers = list(dict.fromkeys(get_ai_basket(basket)))
+default_tickers = [t for t in st.session_state.get("study_tickers", []) if t in all_tickers]
 selected_tickers = st.sidebar.multiselect(
-    "Tickers for averaging", options=all_tickers, default=default_tickers
+    "Tickers for averaging", options=all_tickers, default=default_tickers or all_tickers[:5], key="study_stock_input"
 )
+st.session_state.study_tickers = selected_tickers
 
-window_days = st.sidebar.slider("Event window (days)", min_value=5, max_value=20, value=10)
+window_days = st.sidebar.slider("Event window (trading days)", 5, 20,
+                                st.session_state.get("study_days", 5), key="study_day_input")
+st.session_state.study_days = window_days
 show_individual = st.sidebar.checkbox("Show individual CARs", value=False)
 
 # Ensure we have at least one event and one ticker
@@ -53,11 +65,20 @@ if not selected_tickers:
     st.warning("Please select at least one ticker.")
     st.stop()
 
-# ── Data loading ─────────────────────────────────────────────────────────────
+selected_events = [event for event in all_events if event["label"] in selected_event_labels]
+if len(selected_events) == 1:
+    st.subheader(selected_events[0]["label"])
+    st.caption(f'{selected_events[0]["date"]} · ±{window_days} trading days · Market model vs {BENCHMARK_TICKER}')
+
+# Apply the range to announcements. Fetch additional trading history for the
+# estimation period and full window, including events near either boundary.
+dates = [date.fromisoformat(e["date"]) for e in selected_events]
+price_start = min(dates) - timedelta(days=2 * abs(ESTIMATION_WINDOW[0]) + 40)
+price_end = min(max(dates) + timedelta(days=2 * window_days + 8), date.today() + timedelta(days=1))
 with st.spinner("Loading price data and computing event study..."):
     # Fetch OHLCV for selected tickers plus benchmark
-    tickers_to_fetch = list(set(selected_tickers + [BENCHMARK_TICKER]))
-    price_dict = fetch_ohlcv(tickers_to_fetch, start, end)
+    tickers_to_fetch = [*selected_tickers, BENCHMARK_TICKER]
+    price_dict = fetch_ohlcv(tickers_to_fetch, price_start, price_end)
 
     # Filter out tickers with empty data
     valid_tickers = [t for t in selected_tickers if not price_dict.get(t, pd.DataFrame()).empty]
@@ -75,13 +96,14 @@ with st.spinner("Loading price data and computing event study..."):
         if not rets.empty:
             ticker_returns[t] = rets
 
+    valid_tickers = list(ticker_returns)
     mkt_ret = log_returns(price_dict[BENCHMARK_TICKER][["Close"]])["Close"].dropna()
     if mkt_ret.empty:
         st.error("Benchmark returns empty.")
         st.stop()
 
-    # Filter selected events
-    selected_events = [e for e in all_events if e["label"] in selected_event_labels]
+    if (mkt_ret.index > pd.Timestamp(max(dates))).sum() < window_days:
+        st.warning("The latest event has an incomplete trading window. Try a shorter window or an earlier event.")
 
     # Event window tuple
     event_window = (-window_days, window_days)
@@ -94,6 +116,11 @@ with st.spinner("Loading price data and computing event study..."):
             events=selected_events,
             window=event_window,
         )
+    except RuntimeError as e:
+        if "All event-ticker combinations failed" not in str(e):
+            raise
+        st.info("No complete event windows for these stocks. Select another event or adjust the window.")
+        st.stop()
     except Exception as e:
         st.error(f"Event study computation failed: {e}")
         st.stop()
@@ -187,7 +214,7 @@ if car_mean_df is not None and not car_mean_df.empty:
             show_individual=show_individual,
             individual_cars=individual_cars,
         )
-        st.plotly_chart(fig_car, width="stretch")
+        st.plotly_chart(fig_car, theme=None, width="stretch")
     except Exception as e:
         st.error("CAR chart failed to render")
         logging.error(traceback.format_exc())
@@ -223,7 +250,7 @@ with col_left:
     if event_caars:
         try:
             fig_bar = caar_bar_chart(event_caars, title=f"CAAR at t=+{target_day} by Event")
-            st.plotly_chart(fig_bar, width="stretch")
+            st.plotly_chart(fig_bar, theme=None, width="stretch")
         except Exception as e:
             st.error("CAAR bar chart failed")
             logging.error(traceback.format_exc())
@@ -254,7 +281,7 @@ if valid_tickers and selected_events:
         rets = ticker_returns[ticker]
         # Compute rolling 21-day realized vol (annualized)
         rv = realized_vol(rets.to_frame(name=ticker), window=21, annualize=True)
-        rv = rv[ticker + "_RVol"].dropna()
+        rv = rv[ticker + "_RVol"].reindex(rets.index)
         if rv.empty:
             continue
         # For each event, get vol during event window and estimation window
@@ -302,27 +329,24 @@ if valid_tickers and selected_events:
             x=vol_df["Ticker"],
             y=vol_df["Event Window Vol"],
             name="Event Window (mean)",
-            marker_color="#E74C3C"
+            marker_color="#97482E"
         ))
         fig_vol.add_trace(go.Bar(
             x=vol_df["Ticker"],
             y=vol_df["Estimation Window Vol"],
             name="Estimation Window (mean)",
-            marker_color="#3498DB"
+            marker_color="#496578"
         ))
         fig_vol.update_layout(
             title="Realised Volatility Comparison (Annualized)",
             barmode="group",
-            template="plotly_dark",
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(family="Arial", size=12, color="#E0E0E0"),
+            **CHART,
             margin=dict(l=40, r=40, t=60, b=40),
             yaxis_tickformat=".1%",
         )
-        fig_vol.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-        fig_vol.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-        st.plotly_chart(fig_vol, width="stretch")
+        fig_vol.update_xaxes(showgrid=True, gridcolor=RULE)
+        fig_vol.update_yaxes(showgrid=True, gridcolor=RULE)
+        st.plotly_chart(fig_vol, theme=None, width="stretch")
     else:
         st.info("Insufficient data for volatility comparison.")
 else:

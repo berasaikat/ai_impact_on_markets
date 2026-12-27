@@ -1,10 +1,10 @@
-# AI Impact on Markets Dashboard
+# Strata · AI Impact on Markets
 
-## Overview
+**[Open the live dashboard ↗](https://strata-ai-markets.streamlit.app/)** · [Features](#features) · [Local setup](#setup) · [Methodology](#methodology-notes)
 
-The AI Impact on Markets Dashboard is a multi-page interactive Streamlit application that tracks how major artificial intelligence milestones—model releases, earnings announcements, partnerships, and regulatory actions—affect equity prices, volatility, sector correlations, options markets, and news sentiment. It brings together market data, macroeconomic context, econometric event studies, and derivatives analytics in Strata, a Streamlit workspace with shared basket and date filters.
+Strata is a Streamlit dashboard for exploring how stocks move around AI announcements. Compare a basket with SPY, find a model release or earnings report, then open an event study to see how each stock performed relative to its expected return.
 
-The dashboard is designed for quantitative analysts, retail and institutional investors, finance students, and technology researchers who want to evaluate the market footprint of AI stocks without building custom data pipelines from scratch. Users can move seamlessly from high-level price charts to statistical abnormal-return studies, implied volatility surfaces, rolling beta regimes, headline sentiment analysis, and interactive portfolio backtesting.
+[![Strata market overview with featured AI announcements, cumulative returns against SPY and individual stock rankings](assets/screenshots/market-overview.png)](https://strata-ai-markets.streamlit.app/)
 
 ## Features
 
@@ -18,11 +18,19 @@ The shared date picker starts at **Past 3 months**. Pick a preset to update the 
 - **Sentiment** (`pages/5_sentiment.py`) pairs a price and daily sentiment chart with searchable, scored headlines. Switch between news coverage and the full date range, inspect AI event markers and compare correlations across lags.
 - **Portfolio Simulator** (`pages/6_simulator.py`) compares a custom portfolio with SPY in dollars or cumulative returns. Choose daily, weekly or monthly rebalancing or buy and hold. Inspect target weights, drawdown, monthly returns and seven performance and risk metrics.
 
+### From announcement to event study
+
+Choose **View all events** and **Show all dates**, then filter by **Earnings** and open **NVDA Earnings Q2 FY27**. Select **NVDA** under **By stock** to compare its cumulative abnormal return with the basket average. For after-close reports, day 0 is the next trading session.
+
+| Find an announcement | Compare the reaction |
+| --- | --- |
+| [![Events timeline with search, category filters and announcements grouped by month](assets/screenshots/events.png)](assets/screenshots/events.png) | [![NVIDIA earnings event study with a five-session window on either side of day 0](assets/screenshots/event-study.png)](assets/screenshots/event-study.png) |
+
 ## Setup
 
 1. Clone the repository:
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/berasaikat/ai_impact_on_markets.git
    cd ai_impact_on_markets
    ```
 2. Create and activate a Python virtual environment:
@@ -59,6 +67,7 @@ ai_impact_on_markets/
 │   └── config.toml
 ├── assets/
 │   ├── illustrations/
+│   ├── screenshots/
 │   └── strata.css
 ├── components/
 │   ├── candlestick.py

@@ -151,8 +151,8 @@ def estimate_market_model(
     model = sm.OLS(y, X, missing="drop")
     results = model.fit()
 
-    alpha = float(results.params[0])
-    beta = float(results.params[1])
+    alpha = float(results.params.iloc[0])
+    beta = float(results.params.iloc[1])
     r_squared = float(results.rsquared)
 
     if r_squared < 0.01:

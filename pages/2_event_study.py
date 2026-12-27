@@ -187,7 +187,7 @@ if car_mean_df is not None and not car_mean_df.empty:
             show_individual=show_individual,
             individual_cars=individual_cars,
         )
-        st.plotly_chart(fig_car, use_container_width=True)
+        st.plotly_chart(fig_car, width="stretch")
     except Exception as e:
         st.error("CAR chart failed to render")
         logging.error(traceback.format_exc())
@@ -223,7 +223,7 @@ with col_left:
     if event_caars:
         try:
             fig_bar = caar_bar_chart(event_caars, title=f"CAAR at t=+{target_day} by Event")
-            st.plotly_chart(fig_bar, use_container_width=True)
+            st.plotly_chart(fig_bar, width="stretch")
         except Exception as e:
             st.error("CAAR bar chart failed")
             logging.error(traceback.format_exc())
@@ -240,7 +240,7 @@ with col_right:
         ])
         # Add approximate t-stat (CAAR / std across tickers? we don't have std per event.
         # Simpler: just show the CAAR.
-        st.dataframe(table_df, use_container_width=True)
+        st.dataframe(table_df, width="stretch")
     else:
         st.info("No per-event CAAR data.")
 
@@ -322,7 +322,7 @@ if valid_tickers and selected_events:
         )
         fig_vol.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
         fig_vol.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-        st.plotly_chart(fig_vol, use_container_width=True)
+        st.plotly_chart(fig_vol, width="stretch")
     else:
         st.info("Insufficient data for volatility comparison.")
 else:

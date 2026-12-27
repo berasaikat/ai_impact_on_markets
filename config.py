@@ -55,7 +55,7 @@ AI_INDEX_TICKER: str = 'QQQ'       # Nasdaq 100 ETF (AI sector benchmark)
 # AI EVENT DATES
 # ============================================================================
 # Format: {'label': str, 'date': 'YYYY-MM-DD', 'category': str}
-# Categories: 'model_release', 'earnings', 'partnership', 'regulatory'
+# Categories: 'model_release', 'earnings', 'partnership', 'regulatory', 'hardware'
 
 AI_EVENTS = [
     # 2022 - ChatGPT Launch Era
@@ -102,6 +102,57 @@ AI_EVENTS = [
     {'label': 'Google-Anthropic Investment', 'date': '2023-10-27', 'category': 'partnership'},
     {'label': 'AWS-Anthropic Partnership', 'date': '2023-09-25', 'category': 'partnership'},
     {'label': 'Microsoft-Inflection Deal', 'date': '2024-03-19', 'category': 'partnership'},
+
+    # H2 2024 - Agentic & Reasoning Era
+    {'label': 'Claude 3.5 Sonnet', 'date': '2024-06-21', 'category': 'model_release'},
+    {'label': 'Meta Llama 3.1 (405B)', 'date': '2024-07-23', 'category': 'model_release'},
+    {'label': 'Grok-2 Release', 'date': '2024-08-13', 'category': 'model_release'},
+    {'label': 'OpenAI o1-preview', 'date': '2024-09-12', 'category': 'model_release'},
+    {'label': 'Claude 3.5 Sonnet v2 (Computer Use)', 'date': '2024-10-22', 'category': 'model_release'},
+    {'label': 'OpenAI o1 Full Release', 'date': '2024-12-05', 'category': 'model_release'},
+    {'label': 'Gemini 2.0 Flash', 'date': '2024-12-11', 'category': 'model_release'},
+
+    # 2025 - Reasoning Models, Mega-Infrastructure & Regulation
+    {'label': 'DeepSeek-R1 Release', 'date': '2025-01-20', 'category': 'model_release'},
+    {'label': 'Stargate $500B Project', 'date': '2025-01-21', 'category': 'partnership'},
+    {'label': 'Trump AI Executive Order', 'date': '2025-01-23', 'category': 'regulatory'},
+    {'label': 'DeepSeek-R1 Market Selloff', 'date': '2025-01-27', 'category': 'model_release'},
+    {'label': 'Grok 3 Release', 'date': '2025-02-17', 'category': 'model_release'},
+    {'label': 'NVDA Earnings Q4 FY25', 'date': '2025-02-26', 'category': 'earnings'},
+    {'label': 'GPT-4.5 Research Preview', 'date': '2025-02-27', 'category': 'model_release'},
+    {'label': 'Meta Llama 4 Release', 'date': '2025-04-05', 'category': 'model_release'},
+    {'label': 'Claude 4 Release', 'date': '2025-05-22', 'category': 'model_release'},
+    {'label': 'NVDA Earnings Q1 FY26', 'date': '2025-05-28', 'category': 'earnings'},
+    {'label': 'Meta-Scale AI $14B Deal', 'date': '2025-06-12', 'category': 'partnership'},
+    {'label': 'Gemini 2.5 GA', 'date': '2025-06-17', 'category': 'model_release'},
+    {'label': 'Grok 4 Release', 'date': '2025-07-09', 'category': 'model_release'},
+    {'label': 'EU AI Act GPAI Rules', 'date': '2025-08-02', 'category': 'regulatory'},
+    {'label': 'GPT-5 Launch', 'date': '2025-08-07', 'category': 'model_release'},
+    {'label': 'NVDA Earnings Q2 FY26', 'date': '2025-08-27', 'category': 'earnings'},
+    {'label': 'Oracle-OpenAI $300B Deal', 'date': '2025-09-10', 'category': 'partnership'},
+    {'label': 'NVIDIA-OpenAI 10GW Deal', 'date': '2025-09-22', 'category': 'partnership'},
+    {'label': 'NVDA Earnings Q3 FY26', 'date': '2025-11-19', 'category': 'earnings'},
+    {'label': 'Claude Opus 4.5', 'date': '2025-11-24', 'category': 'model_release'},
+
+    # 2026 - Frontier Models, Vera Rubin & EU Enforcement
+    {'label': 'Claude Opus 4.6', 'date': '2026-02-05', 'category': 'model_release'},
+    {'label': 'GPT-5.3 Release', 'date': '2026-02-05', 'category': 'model_release'},
+    {'label': 'Gemini 3.1 Pro Preview', 'date': '2026-02-19', 'category': 'model_release'},
+    {'label': 'NVDA Earnings Q4 FY26', 'date': '2026-02-25', 'category': 'earnings'},
+    {'label': 'GPT-5.4 Release', 'date': '2026-03-05', 'category': 'model_release'},
+    {'label': 'NVIDIA Vera Rubin Launch', 'date': '2026-03-16', 'category': 'hardware'},
+    {'label': 'DeepSeek-V4 Preview', 'date': '2026-04-24', 'category': 'model_release'},
+    {'label': 'Gemini 3.5 Flash', 'date': '2026-05-19', 'category': 'model_release'},
+    {'label': 'NVDA Earnings Q1 FY27', 'date': '2026-05-20', 'category': 'earnings'},
+    {'label': 'Claude 5 Series Launch', 'date': '2026-06-30', 'category': 'model_release'},
+    {'label': 'GPT-5.6 Family Release', 'date': '2026-07-09', 'category': 'model_release'},
+    {'label': 'EU AI Act Full Enforcement', 'date': '2026-08-02', 'category': 'regulatory'},
+    {'label': 'DeepSeek-V4-Pro GA', 'date': '2026-08-13', 'category': 'model_release'},
+    {'label': 'NVDA Earnings Q2 FY27', 'date': '2026-08-26', 'category': 'earnings'},
+    {'label': 'Gemini 4 Argon GA', 'date': '2026-10-13', 'category': 'model_release'},
+    {'label': 'NVDA Earnings Q3 FY27', 'date': '2026-11-17', 'category': 'earnings'},
+    {'label': 'Gemini 4 Neon', 'date': '2026-11-18', 'category': 'model_release'},
+    {'label': 'Gemini Helium', 'date': '2026-12-18', 'category': 'model_release'},
 ]
 
 # ============================================================================
@@ -183,6 +234,7 @@ COLOR_CATEGORIES = {
     'earnings': '#A23B72',         # Purple
     'partnership': '#F18F01',      # Orange
     'regulatory': '#C73E1D',       # Red
+    'hardware': '#9B59B6',         # Violet
 }
 
 # Default date range (last 2 years)

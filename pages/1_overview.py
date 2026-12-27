@@ -127,7 +127,7 @@ try:
             ticker=primary_ticker,
             add_volume=True,
         )
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
     else:  # Line chart
         fig_line = go.Figure()
         fig_line.add_trace(go.Scatter(x=primary_df.index, y=primary_df["Close"], mode="lines", name=primary_ticker))
@@ -148,7 +148,7 @@ try:
         )
         fig_line.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
         fig_line.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-        st.plotly_chart(fig_line, use_container_width=True)
+        st.plotly_chart(fig_line, width="stretch")
 except Exception as e:
     st.error("Chart failed to render")
     logging.error(traceback.format_exc())
@@ -192,7 +192,7 @@ try:
     )
     cum_fig.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
     cum_fig.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-    st.plotly_chart(cum_fig, use_container_width=True)
+    st.plotly_chart(cum_fig, width="stretch")
 except Exception as e:
     st.error("Cumulative return chart failed")
     logging.error(traceback.format_exc())
@@ -218,7 +218,7 @@ with col_left:
             "Market Cap": mcap_fmt,
         })
     if info_rows:
-        st.dataframe(pd.DataFrame(info_rows), use_container_width=True)
+        st.dataframe(pd.DataFrame(info_rows), width="stretch")
     else:
         st.info("No ticker info available")
 
@@ -248,7 +248,7 @@ with col_right:
             )
             bar_fig.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
             bar_fig.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-            st.plotly_chart(bar_fig, use_container_width=True)
+            st.plotly_chart(bar_fig, width="stretch")
         except Exception as e:
             st.error("Vol regime chart failed")
             logging.error(traceback.format_exc())

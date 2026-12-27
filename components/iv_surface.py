@@ -3,6 +3,7 @@
 3D implied volatility surface and 2D volatility smile charts.
 """
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import yfinance as yf
@@ -43,8 +44,15 @@ def iv_surface_3d(
 
     # Prepare data: x = strikes, y = days to expiry (as ints), z = IV values transposed
     strikes = iv_surface_df.index.values
-    # Convert column names (may be strings like '30') to integers
-    dte = [int(c) for c in iv_surface_df.columns]
+    # Convert column names: support integer DTEs (e.g. '30' or 30) and expiry date strings (e.g. '2026-12-28')
+    today = pd.Timestamp.today().normalize()
+    dte = []
+    for c in iv_surface_df.columns:
+        try:
+            dte.append(int(c))
+        except (ValueError, TypeError):
+            expiry_dt = pd.to_datetime(c).normalize()
+            dte.append(int((expiry_dt - today).days))
     z = iv_surface_df.values.T  # shape (len(dte), len(strikes))
 
     # Create 3D surface
@@ -61,24 +69,23 @@ def iv_surface_3d(
         ]
     )
 
-    # Add horizontal plane at mean IV for reference
-    mean_iv = iv_surface_df.values.mean()
-    # Create a mesh for the plane: same x and y range
-    x_range = [strikes.min(), strikes.max()]
-    y_range = [min(dte), max(dte)]
-    # Plane data: z constant = mean_iv
-    plane_z = [[mean_iv, mean_iv], [mean_iv, mean_iv]]
-    fig.add_trace(
-        go.Surface(
-            x=x_range,
-            y=y_range,
-            z=plane_z,
-            showscale=False,
-            opacity=0.3,
-            colorscale=[[0, "gray"], [1, "gray"]],
-            name=f"Avg IV: {mean_iv:.1%}",
+    # Add horizontal plane at mean IV for reference (ignoring NaNs)
+    if np.any(np.isfinite(iv_surface_df.values)):
+        mean_iv = float(np.nanmean(iv_surface_df.values))
+        x_range = [strikes.min(), strikes.max()]
+        y_range = [min(dte), max(dte)]
+        plane_z = [[mean_iv, mean_iv], [mean_iv, mean_iv]]
+        fig.add_trace(
+            go.Surface(
+                x=x_range,
+                y=y_range,
+                z=plane_z,
+                showscale=False,
+                opacity=0.3,
+                colorscale=[[0, "gray"], [1, "gray"]],
+                name=f"Avg IV: {mean_iv:.1%}",
+            )
         )
-    )
 
     # Camera angle
     camera = dict(eye=dict(x=1.6, y=1.6, z=0.8))

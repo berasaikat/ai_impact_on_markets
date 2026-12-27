@@ -44,6 +44,11 @@ def fetch_ohlcv(tickers: List[str], start: str, end: str, interval: str = '1d') 
             
             # Additional rename for specific naming match
             df = df.rename(columns={'Adj_close': 'Adj_Close'})
+
+            if 'Close' not in df.columns or df['Close'].isna().all():
+                logger.warning(f"yfinance returned empty price data for {ticker}")
+                result[ticker] = pd.DataFrame()
+                continue
                 
             result[ticker] = df
         except Exception as e:
@@ -106,4 +111,9 @@ def get_benchmark(start: str, end: str) -> pd.DataFrame:
         
     # Forward-fill max 2 days for market holidays
     df = df.ffill(limit=2)
+
+    for col in ('SPY_Close', 'QQQ_Close'):
+        if col in df.columns and df[col].isna().mean() > 0.5:
+            raise RuntimeError(f"Benchmark column '{col}' has >50% NaN values after forward-fill")
+
     return df

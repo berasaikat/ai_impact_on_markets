@@ -204,7 +204,7 @@ if view_mode in ["3D Surface", "Both"]:
     if iv_matrix is not None and not iv_matrix.empty:
         try:
             fig_surface = iv_surface_3d(iv_matrix, ticker=selected_ticker)
-            st.plotly_chart(fig_surface, use_container_width=True)
+            st.plotly_chart(fig_surface, width="stretch")
         except Exception as e:
             st.error("Failed to render 3D surface")
             logging.error(traceback.format_exc())
@@ -216,7 +216,7 @@ if view_mode in ["IV Smile", "Both"]:
     if iv_matrix is not None and front_month in iv_matrix.columns:
         try:
             fig_smile = iv_smile(iv_matrix, expiry=front_month, ticker=selected_ticker)
-            st.plotly_chart(fig_smile, use_container_width=True)
+            st.plotly_chart(fig_smile, width="stretch")
         except Exception as e:
             st.error("Failed to render IV smile")
             logging.error(traceback.format_exc())
@@ -251,7 +251,7 @@ if show_vol_spread:
                 )
                 fig_vol.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
                 fig_vol.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-                st.plotly_chart(fig_vol, use_container_width=True)
+                st.plotly_chart(fig_vol, width="stretch")
             else:
                 st.info("Insufficient overlapping data for volatility time series.")
         else:
@@ -280,7 +280,7 @@ if show_vol_spread:
             )
             fig_pcr.update_xaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
             fig_pcr.update_yaxes(showgrid=True, gridcolor="rgba(255,255,255,0.07)")
-            st.plotly_chart(fig_pcr, use_container_width=True)
+            st.plotly_chart(fig_pcr, width="stretch")
         else:
             st.info("Put-call ratios not available for this ticker.")
 
@@ -291,11 +291,11 @@ if show_vol_spread:
 with st.expander("Raw options chain data – front-month expiry"):
     if not calls_df.empty:
         st.subheader("Call Options")
-        st.dataframe(calls_df, use_container_width=True)
+        st.dataframe(calls_df, width="stretch")
     else:
         st.info("No call options data.")
     if not puts_df.empty:
         st.subheader("Put Options")
-        st.dataframe(puts_df, use_container_width=True)
+        st.dataframe(puts_df, width="stretch")
     else:
         st.info("No put options data.")

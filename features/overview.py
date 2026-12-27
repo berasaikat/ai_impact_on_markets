@@ -3,6 +3,29 @@
 import pandas as pd
 
 
+def period_start(end, period):
+    """Calendar boundary of a trailing period ending at the last plotted session."""
+    if period == "YTD":
+        return end.replace(month=1, day=1)
+    unit = {"W": "weeks", "M": "months", "Y": "years"}[period[-1]]
+    return end - pd.DateOffset(**{unit: int(period[:-1])})
+
+
+def zoom_periods(index):
+    """Keep distinct zooms that shorten the loaded history and retain two sessions."""
+    if len(index) < 3:
+        return []
+    choices = []
+    seen = {0}
+    for period in ("1W", "1M", "3M", "6M", "YTD", "1Y"):
+        start = period_start(index[-1], period)
+        first = index.searchsorted(start)
+        if first not in seen and first <= len(index) - 2:
+            choices.append(period)
+            seen.add(first)
+    return choices
+
+
 def period_returns(prices, tickers, benchmark):
     """Return stock paths and an optional benchmark, all starting at zero.
 

@@ -6,6 +6,8 @@ Import from this module across all other files.
 """
 
 import os
+
+import streamlit as st
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -93,17 +95,23 @@ VIX_LOW_THRESHOLD: float = 15.0
 VIX_HIGH_THRESHOLD: float = 25.0
 
 # ============================================================================
-# API KEYS (loaded from .env file)
+# OPTIONAL API KEYS
 # ============================================================================
 
-NEWS_API_KEY = os.getenv('NEWS_API_KEY', '')
-FRED_API_KEY = os.getenv('FRED_API_KEY', '')
+def _api_key(name: str) -> str:
+    """Prefer environment or .env values, then top-level Streamlit secrets."""
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        return st.secrets.get(name, "")
+    except FileNotFoundError:
+        # Streamlit raises this even for .get() when no secrets file exists.
+        return ""
 
-# Validate API keys (warn but don't crash)
-if not NEWS_API_KEY:
-    print("Warning: NEWS_API_KEY not found in .env file. News features will be limited.")
-if not FRED_API_KEY:
-    print("Warning: FRED_API_KEY not found in .env file. Macro data features will be limited.")
+
+NEWS_API_KEY = _api_key("NEWS_API_KEY")
+FRED_API_KEY = _api_key("FRED_API_KEY")
 
 # ============================================================================
 # SENTIMENT ANALYSIS PARAMETERS

@@ -7,13 +7,14 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from components.heatmap import correlation_heatmap, sector_return_heatmap
+from components.date_range import chart_zoom
 from components.research import value_rows
 from components.theme import CHART, RULE, RUST
 from config import AI_INDEX_TICKER, AI_TICKERS, ALL_TICKERS, BENCHMARK_TICKER, ROLLING_BETA_WINDOW
 from data import fetch_ohlcv, get_ai_basket, get_ai_events
 from features.beta import beta_change_event, rolling_beta
 from features.event_study import event_position
-from features.overview import events_in_range
+from features.overview import events_in_range, period_start, zoom_periods
 from features.returns import log_returns
 
 
@@ -58,15 +59,17 @@ if not stocks:
     st.info("No stock returns for these dates. Choose a longer period or refresh the data.")
     st.stop()
 
+shared_dates = close[stocks].dropna().index
+state.scope_note = (f"Latest shared close · {shared_dates[-1]:%d %b %Y}"
+                    if len(shared_dates) else "No shared closing date")
+
 matrix, ranking = st.columns([2.05, 1], gap="medium")
 with matrix:
     st.subheader("Return correlation")
-    periods = {"3M": 3, "6M": 6, "1Y": 12, "Full period": None}
-    period = st.segmented_control("Analysis window", list(periods), default="1Y",
-                                  label_visibility="collapsed", key="sector_period") or "1Y"
     sample = returns[stocks].dropna(how="all")
-    if periods[period]:
-        sample = sample.loc[sample.index[-1] - pd.DateOffset(months=periods[period]):]
+    period = chart_zoom(sample.index, "Analysis window", "sector_period")
+    if period != "Full period":
+        sample = sample.loc[period_start(sample.index[-1], period):]
     sample = sample.dropna(axis=1, how="all")
     if sample.shape[1] < 2 or len(sample) < 2:
         st.info("Choose a longer window to compare at least two return series.")
@@ -98,8 +101,10 @@ scope = st.segmented_control("Stocks", ["Selected basket", "All stocks"], defaul
                              label_visibility="collapsed", key="sector_scope")
 groups = {s: "Pure-play" if s in AI_TICKERS else "Adjacent" for s in ALL_TICKERS}
 show = [t for t in groups if t in returns] if scope == "All stocks" else stocks
-st.caption("Trailing returns use the available dates in your range. Colour saturates at ±50%.")
-st.plotly_chart(sector_return_heatmap(returns[show], groups), width="stretch", theme=None)
+trailing = returns[show].dropna(how="all")
+periods = [*zoom_periods(trailing.index), "Full period"]
+st.caption("Trailing returns through the last available session. Colour saturates at ±50%.")
+st.plotly_chart(sector_return_heatmap(trailing, groups, periods), width="stretch", theme=None)
 
 st.divider()
 st.subheader(f"Rolling beta vs {benchmark}")

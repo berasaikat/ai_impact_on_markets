@@ -99,6 +99,8 @@ with st.spinner("Simulating portfolio performance…"):
         st.warning("Missing prices for " + ", ".join(missing) + ". Remove these holdings or change the dates.")
         st.stop()
     holdings = close[tickers].dropna()
+    if not holdings.empty:
+        state.scope_note = f"Latest shared close · {holdings.index[-1]:%d %b %Y}"
     if len(holdings) < 2:
         st.info("Select a longer range with at least two shared closing prices.")
         st.stop()

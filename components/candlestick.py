@@ -11,22 +11,14 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from components.theme import CHART, EVENT_COLORS, INK, PINE, RULE, RUST
-
-
-PRICE_PERIODS = ("1M", "3M", "6M", "YTD", "1Y", "All")
+from features.overview import period_start
 
 
 def price_window(frame: pd.DataFrame, period: str) -> pd.DataFrame:
     """Limit the chart to a trailing period ending at the last available close."""
-    if frame.empty or period == "All":
+    if frame.empty or period in ("All", "Full period"):
         return frame
-    end = frame.index.max()
-    if period == "YTD":
-        start = end.replace(month=1, day=1)
-    else:
-        months = {"1M": 1, "3M": 3, "6M": 6, "1Y": 12}
-        start = end - pd.DateOffset(months=months[period])
-    return frame.loc[frame.index >= start]
+    return frame.loc[frame.index >= period_start(frame.index.max(), period)]
 
 
 def add_event_markers(fig, events, *, volume=False):

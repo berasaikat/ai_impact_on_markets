@@ -4,6 +4,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from components.theme import CHART, PINE, RULE, RUST
+from features.overview import period_start
 
 SCALE = [[0, RUST], [.25, "#D69A7A"], [.5, "#F0EADB"], [.75, "#A8B99D"], [1, PINE]]
 
@@ -39,11 +40,7 @@ def sector_return_heatmap(returns_df, sector_map, periods=None):
     end = returns_df.index.max()
     totals = {}
     for period in periods or ["1W", "1M", "3M", "6M", "YTD", "1Y"]:
-        if period == "YTD":
-            start = end.replace(month=1, day=1)
-        else:
-            unit = {"W": "weeks", "M": "months", "Y": "years"}[period[-1]]
-            start = end - pd.DateOffset(**{unit: int(period[:-1])})
+        start = returns_df.index.min() if period == "Full period" else period_start(end, period)
         totals[period] = np.expm1(returns_df.loc[start:].sum(min_count=1))
     symbols = sorted(returns_df, key=lambda s: (sector_map.get(s, ""), s))
     frame = pd.DataFrame(totals).loc[symbols]

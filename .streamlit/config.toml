@@ -20,5 +20,8 @@ secondaryBackgroundColor = "#EAE5D5"
 headless                 = true
 maxUploadSize            = 50
 
+[client]
+toolbarMode              = "minimal"
+
 [runner]
 magicEnabled             = false

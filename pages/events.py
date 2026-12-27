@@ -28,17 +28,18 @@ def clear_filters():
 
 
 def show_all_dates():
-    clear_filters()
     set_period("All history", preset_ranges(date.today())["All history"])
 
 
 state = st.session_state
 # The first direct /events visit on a cold server can be dispatched by
 # Streamlit's pages directory before app.py has built the shared controls.
-if "start_date" not in state:
+standalone = "start_date" not in state
+if standalone:
     st.set_page_config(layout="wide", page_title="Events · Strata")
     apply_styles()
     page_header("Events")
+    standalone_status = st.empty()
     init_period()
     state.basket = "AI Pure-Play"
 catalogue = get_ai_events()
@@ -73,8 +74,11 @@ matches = [
     and (not categories or CATEGORIES[event["category"]] in categories)
     and all(term in event["label"].casefold() for term in terms)
 ]
+state.scope_note = f"{len(matches)} of {len(available)} announcements"
+if standalone:
+    standalone_status.caption(state.scope_note)
 with st.container(horizontal=True, vertical_alignment="center"):
-    st.caption(f"{len(matches)} of {len(available)} events in this date range · Newest first")
+    st.caption(f"{state.start_date:%d %b %Y} – {state.end_date:%d %b %Y} · Newest first")
     if len(available) < len(catalogue):
         st.button("Show all dates", on_click=show_all_dates, type="tertiary")
 if not matches:

@@ -68,13 +68,15 @@ with st.spinner("Loading prices and headlines…"):
     prices = frame.get("Close", pd.Series(dtype=float)).dropna().sort_index()
     if not prices.empty:
         prices.index = pd.to_datetime(prices.index).tz_localize(None).normalize()
+        state.scope_note = f"{ticker} close · {prices.index[-1]:%d %b %Y}"
     scored = articles(query, start, end)
 
 daily = daily_sentiment(scored)
 events = detect_ai_events_nlp(scored, SENTIMENT_THRESHOLD, AI_KEYWORDS)
 if scored.empty:
     if not NEWS_API_KEY:
-        st.info("Add NEWS_API_KEY to .env and restart Streamlit to load headlines and sentiment scores.")
+        st.info("Add NEWS_API_KEY to Streamlit Secrets or a local .env file and restart the app "
+                "to load headlines and sentiment scores.")
     elif not query:
         st.info("Enter a news query to compare headlines with the stock.")
     else:

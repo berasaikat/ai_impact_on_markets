@@ -77,6 +77,8 @@ if paths.empty:
                "Each stock also needs price history before the announcement to estimate the market model.")
     st.stop()
 
+last_session = max(result.sessions[pair[:2]] for pair in paths.columns) + days
+state.scope_note = f"Study through · {calendar.index[last_session]:%d %b %Y}"
 expected = len(tickers) * len(events)
 if paths.shape[1] < expected:
     excluded = [f"{ticker} · {event_id(event)}" for event in events for ticker in tickers

@@ -41,15 +41,22 @@ def main():
 
     with st.container(key="scope"):
         heading, basket, dates = st.columns([1.5, 1, 1.4], vertical_alignment="center")
-        with heading:
+        with heading.container(gap=None):
             page_header(page.title)
+            status = st.empty()
         st.session_state.basket = basket.selectbox(
             "Basket", ["AI Pure-Play", "AI Adjacent", "Both"],
             key="basket_input", label_visibility="collapsed",
         )
         with dates:
             date_picker()
-    page.run()
+    # Each page reports the dates actually used, including on early st.stop().
+    st.session_state.scope_note = None
+    try:
+        page.run()
+    finally:
+        if st.session_state.scope_note:
+            status.caption(st.session_state.scope_note)
 
 
 if __name__ == "__main__":

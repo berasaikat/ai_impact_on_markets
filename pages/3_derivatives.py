@@ -90,6 +90,8 @@ if expiry not in dates:
     dates[-1] = expiry
 with st.spinner(f"Loading {ticker} options…"):
     spot, as_of, rv, history = options_history(ticker, start, end)
+    if as_of is not None:
+        state.scope_note = f"{ticker} close · {as_of:%d %b %Y}"
     chains = {value: fetch_options_chain(ticker, value) for value in dates}
     raw = iv_matrix_from_chains(chains, spot)
     ratios = {value: put_call_stats(*pair) for value, pair in chains.items()}
@@ -113,7 +115,7 @@ with st.container(key="option_summary"):
     e.metric("Put–call ratio", fmt_ratio(ratio), help=f"Put activity divided by call activity. Basis · {basis}.")
 
 if as_of is not None:
-    st.caption(f"Latest close · {as_of:%d %b %Y}  /  ATM strike · {fmt_dollar(strike)}  /  "
+    st.caption(f"ATM strike · {fmt_dollar(strike)}  /  "
                f"Put–call basis · {basis.lower()}")
 else:
     st.caption("No recent close available. Showing all quoted strikes without an ATM reference.")

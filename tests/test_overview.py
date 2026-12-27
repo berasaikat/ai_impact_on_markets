@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from features.overview import events_in_range, featured_events, period_returns
+from features.overview import events_in_range, featured_events, period_returns, zoom_periods
 from components.candlestick import annotated_candlestick, price_window
 from components.date_range import preset_ranges
 
@@ -58,6 +58,17 @@ def test_price_ranges_end_at_last_close_and_keep_panels_aligned():
         }
 
 
+def test_zoom_periods_only_offer_distinct_shorter_windows():
+    quarter = pd.bdate_range("2025-04-01", "2025-06-30")
+    assert zoom_periods(quarter) == ["1W", "1M"]
+    assert zoom_periods(quarter[:2]) == []
+    history = pd.bdate_range("2022-01-01", "2025-08-29")
+    assert zoom_periods(history) == ["1W", "1M", "3M", "6M", "YTD", "1Y"]
+    # The trailing month and YTD both start on the first January session.
+    january = pd.bdate_range("2024-01-01", "2025-01-31").difference([pd.Timestamp("2024-12-31")])
+    assert "YTD" not in zoom_periods(january)
+
+
 def test_common_dates_and_weights():
     data = {"A": pd.DataFrame({"Close": [1, 2, 3, 4]}),
             "B": pd.DataFrame({"Close": [None, 4, 2, 2]}),
@@ -97,10 +108,14 @@ def test_overview_flow(monkeypatch):
     monkeypatch.setattr(data, "fetch_ohlcv", fake_prices)
     app = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=20).run()
     assert not app.exception
+    app.session_state["price_period"] = "1Y"
     enter_dates(app, date(2025, 4, 1), date(2025, 6, 30))
+    assert app.session_state["price_period"] == "Full period"
+    assert app.session_state["scope_note"] == "Latest shared close · 30 Jun 2025"
     app.button(key="compare_MSFT").click().run()
     assert not app.exception
     assert app.session_state["primary_ticker"] == "MSFT"
+    assert any("MSFT metrics · 01 Apr 2025 – 30 Jun 2025" in c.value for c in app.caption)
     assert app.session_state["overview_mode"] == "Stock"
     app.button(key="cover_1").click().run()
     assert not app.exception
@@ -171,9 +186,16 @@ def test_event_timeline(monkeypatch):
     # from the overview after the programmatic page switch.
     app = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=25)
     app.switch_page("pages/events.py").run()
+    app.session_state["event_categories"] = ["Earnings"]
+    app.text_input(key="event_search").input("nvda FY26").run()
     next(b for b in app.button if b.label == "Show all dates").click().run()
     assert app.session_state["period_name"] == "All history"
-    assert len(rows()) == len(events_in_range(data.get_ai_events(), date(2022, 1, 1), date.today()))
+    assert app.session_state["event_search"] == "nvda FY26"
+    assert app.session_state["event_categories"] == ["Earnings"]
+    total = len(events_in_range(data.get_ai_events(), date(2022, 1, 1), date.today()))
+    assert app.session_state["scope_note"] == f"{len(rows())} of {total} announcements"
+    app.button(key="clear_events").click().run()
+    assert len(rows()) == total
     app.selectbox(key="event_year").select("2025").run()
     app.text_input(key="event_search").input("nvda FY26").run()
     assert len(rows()) == 3

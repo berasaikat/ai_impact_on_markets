@@ -5,6 +5,19 @@ import pandas as pd
 import streamlit as st
 
 from config import DEFAULT_START_DATE
+from features.overview import zoom_periods
+
+
+def chart_zoom(index, label, key):
+    """Reset stale local zooms when the page range or available history shrinks."""
+    options = zoom_periods(index)
+    if not options:
+        st.session_state.pop(key, None)
+        return "Full period"
+    options.append("Full period")
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = "Full period"
+    return st.segmented_control(label, options, required=True, key=key, label_visibility="collapsed")
 
 
 def preset_ranges(today):

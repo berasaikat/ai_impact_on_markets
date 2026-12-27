@@ -4,7 +4,8 @@ from datetime import timedelta
 import plotly.graph_objects as go
 import streamlit as st
 
-from components.candlestick import PRICE_PERIODS, add_event_markers, annotated_candlestick, price_window
+from components.candlestick import add_event_markers, annotated_candlestick, price_window
+from components.date_range import chart_zoom
 from components.layout import summary, view_all_events
 from components.overview import rankings, returns_chart
 from components.theme import CHART, PINE, RULE, RUST
@@ -45,6 +46,7 @@ if paths.empty:
 
 symbols = list(paths)
 first, last = paths.index[0], paths.index[-1]
+state.scope_note = f"Latest shared close · {last:%d %b %Y}"
 period = f"{first:%d %b %Y} – {last:%d %b %Y}"
 result = paths.iloc[-1].mean()
 subject = "The basket" if len(symbols) > 1 else symbols[0]
@@ -90,6 +92,7 @@ chart_type = style.radio("Price chart", ["Candlestick", "Line"], horizontal=True
 show_events = markers.toggle("Show AI events", value=True)
 
 df = prices[ticker].loc[first:last].dropna(subset=["Close"])
+st.caption(f"{ticker} metrics · {period}")
 daily = log_returns(df[["Close"]])["Close"].dropna()
 risk = daily.std()
 metrics = st.columns(4)
@@ -103,9 +106,8 @@ metrics[3].metric("Sharpe ratio", fmt_ratio(daily.mean() / risk * 252**.5 if ris
 def price_chart(frame, symbol, style, announcements):
     candles = style == "Candlestick" and {"Open", "High", "Low", "Volume"} <= set(frame)
     st.subheader(f"{symbol} · {'Price & Volume' if candles else 'Adjusted close'}")
-    period = st.segmented_control("Price chart range", PRICE_PERIODS, default="All",
-                                  key="price_period", label_visibility="collapsed")
-    visible = price_window(frame, period or "All")
+    period = chart_zoom(frame.index, "Price chart range", "price_period")
+    visible = price_window(frame, period)
     first_day, last_day = visible.index[0], visible.index[-1]
     markers = events_in_range(announcements, first_day.date(), last_day.date())
     if candles:
